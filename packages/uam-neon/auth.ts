@@ -26,11 +26,16 @@ function authBase() {
   return url;
 }
 
-async function authCall(request: Request, path: string, body?: object) {
-  const headers = new Headers({ Accept: 'application/json', Origin: appOrigin() });
+function incomingSession(request: Request) {
   const cookies = request.headers.get('cookie')?.split(';').map(value => value.trim())
     .filter(value => value.startsWith(`${hostSession}=`));
-  if (cookies?.length === 1) headers.set('Cookie', `${upstreamSession}${cookies[0].slice(hostSession.length)}`);
+  return cookies?.length === 1 && cookies[0].length > hostSession.length + 1
+    ? `${upstreamSession}${cookies[0].slice(hostSession.length)}` : undefined;
+}
+
+async function authCall(request: Request, path: string, body?: object, session = incomingSession(request)) {
+  const headers = new Headers({ Accept: 'application/json', Origin: appOrigin() });
+  if (session) headers.set('Cookie', session);
   if (body) headers.set('Content-Type', 'application/json');
   return fetch(new URL(path, authBase()), {
     method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body),
@@ -39,7 +44,9 @@ async function authCall(request: Request, path: string, body?: object) {
 }
 
 export async function identity(request: Request) {
-  const result = await authCall(request, 'get-session');
+  const session = incomingSession(request);
+  if (!session) throw new HttpError(401, 'sign_in_required');
+  const result = await authCall(request, 'get-session', undefined, session);
   if (result.status === 401) throw new HttpError(401, 'sign_in_required');
   if (!result.ok) throw new HttpError(503, 'auth_unavailable');
   const value: unknown = await result.json();

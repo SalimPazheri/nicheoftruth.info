@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["packages", "integrations", "api", "apps", "tests"]
+  "include": ["packages", "integrations", "api", "apps", "dev", "tests"]
 }

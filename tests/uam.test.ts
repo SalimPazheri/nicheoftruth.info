@@ -63,6 +63,10 @@ test('session identity comes from Neon and ignores untrusted provider cookie nam
   process.env.NEON_AUTH_BASE_URL = 'https://auth.example.test/auth';
   const original = globalThis.fetch;
   try {
+    globalThis.fetch = async () => { throw new Error('Anonymous requests must not call Neon'); };
+    await assert.rejects(identity(new Request('https://access.example.test/api/uam/status', {
+      headers: { cookie: '__Secure-neon-auth.session_token=untrusted-fixture' },
+    })), /sign_in_required/);
     const request = new Request('https://access.example.test/api/uam/status', { headers: {
       cookie: '__Secure-neon-auth.session_token=untrusted-fixture; __Host-uam-neon-session=fixture',
     } });

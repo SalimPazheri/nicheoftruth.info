@@ -6,7 +6,8 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const target = resolve(root, 'dist');
 await mkdir(target, { recursive: true });
 const stage = await mkdtemp(join(target, 'public-'));
-const access = process.env.UAM_PUBLIC_URL || (process.env.VERCEL ? '' : 'http://localhost:5173');
+const local = process.argv.includes('--local');
+const access = local ? 'http://localhost:5173' : process.env.UAM_PUBLIC_URL || (process.env.VERCEL ? '' : 'http://localhost:5173');
 try {
   const url = new URL(access);
   if (url.href !== `${url.origin}/` || !['http:', 'https:'].includes(url.protocol) ||

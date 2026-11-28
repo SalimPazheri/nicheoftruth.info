@@ -12,6 +12,19 @@ npm run build:public
 
 The access build is `apps/uam-web/dist`. The website build is `dist/website`. The browser access link comes from `UAM_PUBLIC_URL` at website build time. All authenticated APIs use the access origin. Public feedback and guide APIs use the website origin. The release build serves the translated access entry at `/responses.html` and retains the historical page in source for inspection.
 
+## Test together on localhost
+
+Run `npm run dev:local` from the repository root. It builds both apps and starts the website at `http://localhost:4173` and UAM at `http://localhost:5173`, with the same API handlers as Vercel. Use `localhost` in the browser and press Ctrl+C to stop both. Restart after code or configuration changes.
+
+The pages and navigation work before provider setup. For API testing, create two ignored files in this clone using the variable names in `.env.example`:
+
+- `.env.website.local` needs the development Neon `DATABASE_URL` for `niche_public_runtime` and its own `RATE_LIMIT_HMAC_KEY`.
+- `.env.access.local` needs the separate development Neon `DATABASE_URL` for `uam_runtime`, `NEON_AUTH_BASE_URL`, HMAC keys and development email/SMS configuration. Add `http://localhost:5173` as a trusted origin in development Neon Auth. Use synthetic accounts and approved test destinations.
+
+The launcher uses fixed local origins and strips inherited service credentials. Keep production connection strings out of these files. Without the development providers, the API returns an error for operations that require them.
+
+Connected localhost QA used a temporary Neon project and synthetic data. It verified the browser handoff and Arabic direction, real sign-in and sign-out, denial of protected feedback for an unverified identity, feedback idempotency, origin checks, guide lookup and video range requests. Email delivery, SMS OTP and the approval flow still require configured development providers.
+
 ## Isolated provider setup
 
 1. Create separate Development and Production Neon projects. Use only a Development Auth-enabled branch and a Development Vercel project for the first connected test. Keep Neon Data API disabled. Configure trusted origin, required verification by email link, custom SMTP, reset-session revocation and disabled production localhost. Test sign-in, reset, sign-out and cookie handling in a real Vercel preview before approving release.
