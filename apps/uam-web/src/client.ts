@@ -15,6 +15,7 @@ const messages: Record<string, string> = {
   sign_in_required: 'Please sign in to continue.',
   step_up_required: 'Verify your phone again to continue with administrative actions.',
   invalid_code: 'The code is incorrect or expired. Check it or request a new code.',
+  email_code_unavailable: 'Email codes are unavailable. Contact an administrator for help.',
   invalid_invitation: 'The invitation is invalid, expired, or tied to a different email.',
   invalid_transition: 'The account cannot move to that state. Refresh and check its verification status.',
   forbidden: 'Your role or scope does not allow this action.',

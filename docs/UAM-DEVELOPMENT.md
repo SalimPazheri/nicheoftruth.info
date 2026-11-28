@@ -21,7 +21,7 @@ The pages and navigation work before provider setup. For API testing, create two
 - `.env.website.local` needs the development Neon `DATABASE_URL` for `niche_public_runtime` and its own `RATE_LIMIT_HMAC_KEY`.
 - `.env.access.local` needs the separate development Neon `DATABASE_URL` for `uam_runtime`, `NEON_AUTH_BASE_URL`, HMAC keys and development email/SMS configuration. Add `http://localhost:5173` as a trusted origin in development Neon Auth. Use synthetic accounts and approved test destinations.
 
-The launcher uses fixed local origins and strips inherited service credentials. Keep production connection strings out of these files. Without the development providers, the API returns an error for operations that require them.
+The launcher uses fixed local origins and strips inherited service credentials. Keep production connection strings out of these files. Without the development providers, the API returns an error for operations that require them. To test without a custom SMTP provider, use **Send email code** on the verification screen. Neon sends and verifies the code. Its shared email provider supports codes, while links require a custom provider. The app grants no access until Neon confirms the address and the other approval conditions are met.
 
 Connected localhost QA used a temporary Neon project and synthetic data. It verified the browser handoff and Arabic direction, real sign-in and sign-out, denial of protected feedback for an unverified identity, feedback idempotency, origin checks, guide lookup and video range requests. Email delivery, SMS OTP and the approval flow still require configured development providers.
 

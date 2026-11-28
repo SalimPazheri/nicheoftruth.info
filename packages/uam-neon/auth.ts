@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { email } from '../uam-contracts/index.ts';
+import { code, email } from '../uam-contracts/index.ts';
 import { action, appOrigin, endpoint, guard, HttpError, input, json, networkKey } from './http.ts';
 import { allowRate, database, required } from './db.ts';
 
@@ -17,6 +17,8 @@ const authRoutes = {
   'forgot-password': { path: 'request-password-reset', schema: z.strictObject({ email }) },
   'reset-password': { path: 'reset-password', schema: z.strictObject({ token: z.string().min(1).max(1024), newPassword }) },
   'resend-email': { path: 'send-verification-email', schema: z.strictObject({ email }) },
+  'send-email-code': { path: 'email-otp/send-verification-otp', schema: z.strictObject({ email }) },
+  'verify-email-code': { path: 'email-otp/verify-email', schema: z.strictObject({ email, otp: code }) },
 } as const;
 
 function authBase() {
@@ -71,9 +73,13 @@ export const authEndpoint = endpoint(async request => {
   }
   if (name === 'sign-in' || name === 'sign-up' || name === 'resend-email') body.callbackURL = `${appOrigin()}/`;
   if (name === 'forgot-password') body.redirectTo = `${appOrigin()}/?reset=1`;
+  if (name === 'send-email-code') body.type = 'email-verification';
   const result = await authCall(request, route.path, body);
   if (result.status >= 500 || (result.status >= 300 && result.status < 400)) throw new HttpError(503, 'auth_unavailable');
+  if (result.status === 429) throw new HttpError(429, 'try_again_later');
+  if (result.status === 404 && (name === 'send-email-code' || name === 'verify-email-code')) throw new HttpError(503, 'email_code_unavailable');
   if (name === 'forgot-password' || name === 'resend-email') return json({ ok: true });
+  if (name === 'verify-email-code' && !result.ok) throw new HttpError(400, 'invalid_code');
   if (!result.ok) throw new HttpError(name === 'sign-in' ? 401 : 400, name === 'sign-in' ? 'sign_in_failed' : 'auth_request_failed');
   const headers = new Headers();
   for (const cookie of result.headers.getSetCookie()) {

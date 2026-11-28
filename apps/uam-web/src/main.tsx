@@ -65,7 +65,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     }
     if (mode === 'sign-up') {
       await api('auth', mode, { email, password, name: data.get('name') });
-      setNotice('Check your email for a verification link, then sign in to finish your request.');
+      setNotice('Account created. Verify your email with a link or code before continuing.');
       setMode('sign-in');
     } else if (mode === 'forgot-password') {
       await api('auth', mode, { email });
@@ -79,6 +79,32 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       await refresh();
     }
   }
+
+  const emailCodeForm = <form className="fields" onSubmit={event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const send = submitter?.getAttribute('value') === 'send-code';
+    const address = form.elements.namedItem('email');
+    if (!(address instanceof HTMLInputElement) || !address.reportValidity()) return;
+    const data = new FormData(form);
+    const email = data.get('email');
+    void run(async () => {
+      if (send) {
+        await api('auth', 'send-email-code', { email });
+        setNotice('If this address is eligible, check your inbox for a verification code.');
+      } else {
+        await api('auth', 'verify-email-code', { email, otp: data.get('otp') });
+        await refresh();
+        setNotice('Email verified. Sign in if prompted.');
+      }
+    });
+  }}>
+    <label>{t('Email address')}<input name="email" type="email" autoComplete="email" required /></label>
+    <button className="subtle" type="submit" value="send-code" formNoValidate disabled={busy}>{t('Send email code')}</button>
+    <label>{t('Verification code')}<input name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{4,10}" required /></label>
+    <button type="submit" disabled={busy}>{t('Verify code')}</button>
+  </form>;
 
   let content: ReactNode;
   const privileged = status?.role === 'ADMIN' || status?.role === 'SUPER_ADMIN';
@@ -102,9 +128,12 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       {mode === 'sign-in' && <details><summary>{t("Resend verification email")}</summary><form className="fields" onSubmit={handle(async data => {
         await api('auth', 'resend-email', { email: data.get('email') }); setNotice('If this address is eligible, a verification email will arrive shortly.');
       })}><label>{t("Email address")}<input name="email" type="email" autoComplete="email" required /></label><button disabled={busy}>{t("Send verification email")}</button></form></details>}
+      {mode === 'sign-in' && <details><summary>{t('Verify with an email code')}</summary>{emailCodeForm}</details>}
     </>;
   } else if (!status.emailVerified || (status.registered && !status.emailBound)) {
-    content = <><h1>{t("Verify your email address")}</h1><p>{t("Your verified email must match your access request. Check your inbox or contact an administrator if your address has changed.")}</p><button onClick={() => void run(refresh)} disabled={busy}>{t("Check status")}</button></>;
+    content = <><h1>{t("Verify your email address")}</h1><p>{t("Your verified email must match your access request. Check your inbox or contact an administrator if your address has changed.")}</p>
+      {!status.emailVerified && emailCodeForm}
+      <button className="subtle" onClick={() => void run(refresh)} disabled={busy}>{t("Check status")}</button></>;
   } else if (!status.registered) {
     content = <><h1>{t("Complete your access request")}</h1><form className="fields grid" onSubmit={handle(async data => {
       const fields: Record<string, string | number> = {};
