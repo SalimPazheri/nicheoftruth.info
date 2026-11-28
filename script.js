@@ -1,9 +1,5 @@
 (function () {
-  const storageKey = 'nicheoftruth_feedback_entries';
   const languageKey = 'nicheoftruth_language';
-  const supabaseUrl = 'https://nihkdysxoplpegwqlayi.supabase.co';
-  const supabaseKey = 'sb_publishable_-lx2myS6ubyMTBpKZ5eS3g_fFIbs_of';
-  const submitTimeoutMs = 8000;
   const fallbackGuideNumbers = [
     {
       name: 'Main Guide',
@@ -12,12 +8,10 @@
       intentions: ['To learn', 'To embrace Islam', 'Need counseling', 'Need Quran copy', 'Other question']
     }
   ];
-  let guideNumbers = fallbackGuideNumbers.slice();
-  const supabaseClient = window.supabase
-    ? window.supabase.createClient(supabaseUrl, supabaseKey)
-    : null;
   const translations = {
     en: {
+      "feedback.submitRetry": "We could not confirm receipt. Please try again.",
+      "admin.accessLink": "Sign in to access management",
       'brand.name': 'Niche of Truth',
       'brand.tagline': 'Guiding to Salvation',
       'brand.feedback': 'Quran feedback',
@@ -149,6 +143,8 @@
       'district.kasaragod': 'Kasaragod'
     },
     hi: {
+      "feedback.submitRetry": "प्राप्ति की पुष्टि नहीं हुई। कृपया फिर प्रयास करें।",
+      "admin.accessLink": "पहुँच प्रबंधन के लिए साइन इन करें",
       'brand.name': 'निच ऑफ ट्रुथ',
       'brand.tagline': 'मोक्ष की राह दिखाना',
       'brand.feedback': 'कुरआन प्रतिक्रिया',
@@ -280,6 +276,8 @@
       'district.kasaragod': 'कासरगोड'
     },
     ml: {
+      "feedback.submitRetry": "ഫീഡ്‌ബാക്ക് ലഭിച്ചതായി സ്ഥിരീകരിക്കാനായില്ല. വീണ്ടും ശ്രമിക്കുക.",
+      "admin.accessLink": "ആക്‌സസ് മാനേജ്‌മെന്റിലേക്ക് സൈൻ ഇൻ ചെയ്യുക",
       'brand.name': 'നിച് ഓഫ് ട്രൂത്ത്',
       'brand.tagline': 'രക്ഷയിലേക്ക് നയിക്കുന്നു',
       'brand.feedback': 'ഖുർആൻ പ്രതികരണം',
@@ -411,6 +409,8 @@
       'district.kasaragod': 'കാസർഗോഡ്'
     },
     ar: {
+      "feedback.submitRetry": "تعذّر تأكيد الاستلام. يرجى المحاولة مرة أخرى.",
+      "admin.accessLink": "سجّل الدخول إلى إدارة الوصول",
       'brand.name': 'مشكاة الحق',
       'brand.tagline': 'الهداية إلى النجاة',
       'brand.feedback': 'ملاحظات القرآن',
@@ -543,16 +543,6 @@
     }
   };
   let currentLanguage = getSavedLanguage();
-  let lastRenderedEntries = [];
-
-  function getEntries() {
-    try {
-      return JSON.parse(localStorage.getItem(storageKey) || '[]');
-    } catch {
-      return [];
-    }
-  }
-
   function getSavedLanguage() {
     try {
       const savedLanguage = localStorage.getItem(languageKey);
@@ -614,7 +604,7 @@
       return;
     }
 
-    if (document.getElementById('loginForm')) {
+    if (document.querySelector('[data-admin-entry]')) {
       document.title = `${t('admin.entriesTitle')} | ${t('brand.name')}`;
       return;
     }
@@ -633,9 +623,6 @@
       applyLanguage();
       updateVoiceUi();
 
-      if (entriesBody) {
-        renderEntries(lastRenderedEntries);
-      }
     });
   }
 
@@ -674,7 +661,7 @@
       updateVoiceUi();
     });
 
-    questionForm.addEventListener('submit', function (event) {
+    questionForm.addEventListener('submit', async function (event) {
       event.preventDefault();
 
       const details = {
@@ -694,7 +681,9 @@
         return;
       }
 
-      const guide = selectGuide(details);
+      const popup = window.open('', '_blank');
+      if (popup) popup.opener = null;
+      const destination = await guideDestination(questionLanguage.value, details.intention);
       const text = [
         t('guide.whatsappIntro'),
         '',
@@ -706,12 +695,12 @@
         `Intention: ${details.intention}`,
         `Question: ${details.question}`
       ].join('\n');
-      const whatsappUrl = `https://wa.me/${guide.phone}?text=${encodeURIComponent(text)}`;
+      const whatsappUrl = `https://wa.me/${destination}?text=${encodeURIComponent(text)}`;
       questionWhatsappLink.href = whatsappUrl;
       questionWhatsappLink.hidden = false;
       questionReset.hidden = false;
       questionMessage.textContent = t('guide.opened');
-      window.open(whatsappUrl, '_blank', 'noopener');
+      if (popup && !popup.closed) popup.location.replace(whatsappUrl);
     });
 
     questionReset.addEventListener('click', function () {
@@ -877,12 +866,16 @@
     }
   }
 
-  function selectGuide(details) {
-    const matchingGuide = guideNumbers.find(function (guide) {
-      return guide.languages.includes(currentLanguage) && guide.intentions.includes(details.intention);
-    });
-
-    return matchingGuide || guideNumbers[0];
+  async function guideDestination(language, intention) {
+    try {
+      const query = new URLSearchParams({ language, intention });
+      const response = await fetch('/api/public/guide?' + query, { signal: AbortSignal.timeout(2000) });
+      const result = response.ok && await response.json();
+      if (result && typeof result.phone === 'string' && /^\+[1-9]\d{7,14}$/.test(result.phone)) return result.phone.slice(1);
+    } catch {
+      // Use the existing fallback if the route lookup fails.
+    }
+    return fallbackGuideNumbers[0].phone;
   }
 
   function updateVoiceUi() {
@@ -905,36 +898,6 @@
     return 'en-US';
   }
 
-  function saveEntry(entry) {
-    try {
-      const entries = getEntries();
-      entries.unshift(entry);
-      localStorage.setItem(storageKey, JSON.stringify(entries));
-    } catch (error) {
-      console.warn('Local feedback backup failed:', error);
-    }
-  }
-
-  function withTimeout(promise, timeoutMs) {
-    let timeoutId;
-    const timeout = new Promise(function (_, reject) {
-      timeoutId = window.setTimeout(function () {
-        reject(new Error('Submit timed out. Saved locally for review.'));
-      }, timeoutMs);
-    });
-
-    return Promise.race([promise, timeout]).then(
-      function (result) {
-        window.clearTimeout(timeoutId);
-        return result;
-      },
-      function (error) {
-        window.clearTimeout(timeoutId);
-        throw error;
-      }
-    );
-  }
-
   function closeFeedbackPage() {
     window.open('', '_self');
     window.close();
@@ -954,6 +917,9 @@
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     let recognition = null;
     let listening = false;
+    const feedbackStatus = document.getElementById('feedbackStatus');
+    let submissionId;
+    let previousEntry;
 
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
@@ -1019,9 +985,7 @@
         name: name.value.trim(),
         phone: phone.value.trim(),
         district: district.value,
-        message: message.value.trim(),
-        source: 'nfc_or_web',
-        status: 'new'
+        message: message.value.trim()
       };
 
       if (!entry.name) {
@@ -1048,31 +1012,26 @@
       submitButton.disabled = true;
       submitButton.textContent = t('feedback.submitting');
 
+      feedbackStatus.hidden = true;
       try {
-        if (!supabaseClient) throw new Error('Supabase client is unavailable');
-
-        const { error } = await withTimeout(
-          supabaseClient
-            .from('feedback_entries')
-            .insert(entry),
-          submitTimeoutMs
-        );
-
-        if (error) throw error;
-
-        saveEntry({
-          ...entry,
-          id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
-          created_at: new Date().toISOString()
+        const signature = JSON.stringify(entry);
+        if (signature !== previousEntry) {
+          submissionId = crypto.randomUUID();
+          previousEntry = signature;
+        }
+        const response = await fetch('/api/public/feedback', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...entry, submission: submissionId }), signal: AbortSignal.timeout(10000)
         });
-      } catch (error) {
-        console.error('Feedback submit failed:', error);
-        saveEntry({
-          ...entry,
-          id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
-          created_at: new Date().toISOString(),
-          sync_error: error.message || 'Submit failed'
-        });
+        if (!response.ok) throw new Error('Feedback receipt unavailable');
+      } catch {
+        feedbackStatus.setAttribute('data-i18n', 'feedback.submitRetry');
+        feedbackStatus.textContent = t('feedback.submitRetry');
+        feedbackStatus.hidden = false;
+        return;
+      } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = t('feedback.submit');
       }
 
       form.hidden = true;
@@ -1083,420 +1042,17 @@
     });
   }
 
-  const entriesBody = document.getElementById('entriesBody');
-  const loginForm = document.getElementById('loginForm');
   applyLanguage();
   setupLanguageSelector();
   setupQuestionWidget();
   setupBirthExperience();
   updateVoiceUi();
-  loadPublicGuides();
 
-  if (loginForm) {
-    const loginPanel = document.getElementById('loginPanel');
-    const entriesPanel = document.getElementById('entriesPanel');
-    const loginMessage = document.getElementById('loginMessage');
-    const entriesStatus = document.getElementById('entriesStatus');
-    const entriesFilters = document.getElementById('entriesFilters');
-    const dateFilter = document.getElementById('dateFilter');
-    const districtFilter = document.getElementById('districtFilter');
-    const logoutButton = document.getElementById('logoutButton');
-    const clearFilters = document.getElementById('clearFilters');
-    const guideForm = document.getElementById('guideForm');
-    const guideStatus = document.getElementById('guideStatus');
-    const guidesBody = document.getElementById('guidesBody');
-    const guideReset = document.getElementById('guideReset');
-    const guideId = document.getElementById('guideId');
-    const guideName = document.getElementById('guideName');
-    const guidePhone = document.getElementById('guidePhone');
-    const guideActive = document.getElementById('guideActive');
-    let lastRenderedGuides = [];
-
-    setupAdminPage();
-
-    loginForm.addEventListener('submit', async function (event) {
-      event.preventDefault();
-
-      if (!supabaseClient) {
-        loginMessage.textContent = t('admin.loginUnavailable');
-        return;
-      }
-
-      const loginButton = loginForm.querySelector('[type="submit"]');
-      loginButton.disabled = true;
-      loginButton.textContent = t('admin.loggingIn');
-      loginMessage.textContent = '';
-
-      try {
-        const { error } = await supabaseClient.auth.signInWithPassword({
-          email: document.getElementById('loginEmail').value.trim(),
-          password: document.getElementById('loginPassword').value
-        });
-
-        if (error) throw error;
-        await showEntries();
-      } catch (error) {
-        loginMessage.textContent = error.message || t('admin.loginFailed');
-      } finally {
-        loginButton.disabled = false;
-        loginButton.textContent = t('admin.login');
-      }
-    });
-
-    entriesFilters.addEventListener('submit', function (event) {
-      event.preventDefault();
-      loadEntries();
-    });
-
-    dateFilter.addEventListener('change', loadEntries);
-    districtFilter.addEventListener('change', loadEntries);
-
-    clearFilters.addEventListener('click', function () {
-      dateFilter.value = '';
-      districtFilter.value = '';
-      loadEntries();
-    });
-
-    logoutButton.addEventListener('click', async function () {
-      if (supabaseClient) {
-        await supabaseClient.auth.signOut();
-      }
-      window.location.href = './index.html';
-    });
-
-    if (guideForm) {
-      guideForm.addEventListener('submit', async function (event) {
-        event.preventDefault();
-        await saveGuide();
-      });
-    }
-
-    if (guideReset) {
-      guideReset.addEventListener('click', resetGuideForm);
-    }
-
-    if (guidesBody) {
-      guidesBody.addEventListener('click', async function (event) {
-        const actionButton = event.target.closest('[data-guide-action]');
-        if (!actionButton) return;
-
-        const guide = lastRenderedGuides.find(function (item) {
-          return item.id === actionButton.dataset.guideId;
-        });
-        if (!guide) return;
-
-        if (actionButton.dataset.guideAction === 'edit') {
-          editGuide(guide);
-          return;
-        }
-
-        if (actionButton.dataset.guideAction === 'delete') {
-          await deleteGuide(guide.id);
-        }
-      });
-    }
-
-    async function setupAdminPage() {
-      if (!supabaseClient) {
-        loginMessage.textContent = t('admin.loginUnavailable');
-        return;
-      }
-
-      const { data } = await supabaseClient.auth.getSession();
-      if (data.session) {
-        await showEntries();
-      }
-    }
-
-    async function showEntries() {
-      loginPanel.hidden = true;
-      entriesPanel.hidden = false;
-      await Promise.all([loadEntries(), loadGuides()]);
-    }
-
-    async function loadEntries() {
-      let query = supabaseClient
-        .from('feedback_entries')
-        .select('created_at, name, phone, district, message')
-        .order('created_at', { ascending: false })
-        .limit(200);
-
-      if (dateFilter.value) {
-        const startDate = new Date(`${dateFilter.value}T00:00:00`);
-        const endDate = new Date(startDate);
-        endDate.setDate(startDate.getDate() + 1);
-        query = query
-          .gte('created_at', startDate.toISOString())
-          .lt('created_at', endDate.toISOString());
-      }
-
-      if (districtFilter.value) {
-        query = query.eq('district', districtFilter.value);
-      }
-
-      entriesStatus.textContent = t('admin.loading');
-      entriesBody.innerHTML = `<tr><td colspan="5">${t('admin.loading')}</td></tr>`;
-
-      try {
-        const { data, error } = await query;
-        if (error) throw error;
-
-        renderEntries(data || []);
-        entriesStatus.textContent = data && data.length
-          ? t(data.length === 1 ? 'admin.entriesFoundOne' : 'admin.entriesFoundMany', { count: data.length })
-          : t('admin.noEntriesFound');
-      } catch (error) {
-        console.error('Feedback load failed:', error);
-        entriesStatus.textContent = error.message || t('admin.unableToLoad');
-        entriesBody.innerHTML = `<tr><td colspan="5">${t('admin.unableToLoad')}</td></tr>`;
-      }
-    }
-
-    async function loadGuides() {
-      if (!guidesBody) return;
-
-      guideStatus.textContent = t('guideAdmin.loading');
-      guidesBody.innerHTML = `<tr><td colspan="6">${t('guideAdmin.loading')}</td></tr>`;
-
-      try {
-        const { data, error } = await supabaseClient
-          .from('guide_numbers')
-          .select('id, name, phone, languages, intentions, is_active, created_at')
-          .order('created_at', { ascending: false });
-
-        if (error) throw error;
-
-        const guides = (data || []).map(normalizeGuide);
-        lastRenderedGuides = guides;
-        renderGuides(guides);
-        guideStatus.textContent = guides.length ? '' : t('guideAdmin.noGuides');
-        guideNumbers = guides.filter(function (guide) {
-          return guide.is_active;
-        });
-
-        if (!guideNumbers.length) {
-          guideNumbers = fallbackGuideNumbers.slice();
-        }
-      } catch (error) {
-        console.error('Guide load failed:', error);
-        guideStatus.textContent = error.message || t('guideAdmin.loadFailed');
-        guidesBody.innerHTML = `<tr><td colspan="6">${t('guideAdmin.loadFailed')}</td></tr>`;
-      }
-    }
-
-    async function saveGuide() {
-      const payload = getGuidePayload();
-      if (!payload) {
-        guideStatus.textContent = t('guideAdmin.required');
-        return;
-      }
-
-      const saveButton = guideForm.querySelector('[type="submit"]');
-      saveButton.disabled = true;
-      guideStatus.textContent = '';
-
-      try {
-        const query = guideId.value
-          ? supabaseClient.from('guide_numbers').update(payload).eq('id', guideId.value)
-          : supabaseClient.from('guide_numbers').insert(payload);
-        const { error } = await query;
-        if (error) throw error;
-
-        resetGuideForm();
-        await loadGuides();
-        guideStatus.textContent = t('guideAdmin.saved');
-      } catch (error) {
-        console.error('Guide save failed:', error);
-        guideStatus.textContent = error.message || t('guideAdmin.saveFailed');
-      } finally {
-        saveButton.disabled = false;
-      }
-    }
-
-    async function deleteGuide(id) {
-      guideStatus.textContent = '';
-
-      try {
-        const { error } = await supabaseClient
-          .from('guide_numbers')
-          .delete()
-          .eq('id', id);
-
-        if (error) throw error;
-        resetGuideForm();
-        await loadGuides();
-        guideStatus.textContent = t('guideAdmin.deleted');
-      } catch (error) {
-        console.error('Guide delete failed:', error);
-        guideStatus.textContent = error.message || t('guideAdmin.deleteFailed');
-      }
-    }
-
-    function getGuidePayload() {
-      const languages = getCheckedValues('guideLanguage');
-      const intentions = getCheckedValues('guideIntention');
-      const phone = guidePhone.value.replace(/[^\d]/g, '');
-      const name = guideName.value.trim();
-
-      if (!name || !phone || !languages.length || !intentions.length) {
-        return null;
-      }
-
-      return {
-        name,
-        phone,
-        languages,
-        intentions,
-        is_active: guideActive.checked
-      };
-    }
-
-    function editGuide(guide) {
-      guideId.value = guide.id;
-      guideName.value = guide.name;
-      guidePhone.value = guide.phone;
-      guideActive.checked = Boolean(guide.is_active);
-      setCheckedValues('guideLanguage', guide.languages);
-      setCheckedValues('guideIntention', guide.intentions);
-      guideName.focus();
-    }
-
-    function resetGuideForm() {
-      if (!guideForm) return;
-      guideForm.reset();
-      guideId.value = '';
-    }
-
-    function getCheckedValues(name) {
-      return Array.from(document.querySelectorAll(`input[name="${name}"]:checked`)).map(function (input) {
-        return input.value;
-      });
-    }
-
-    function setCheckedValues(name, values) {
-      document.querySelectorAll(`input[name="${name}"]`).forEach(function (input) {
-        input.checked = values.includes(input.value);
-      });
-    }
-
-    function renderGuides(guides) {
-      guidesBody.innerHTML = guides.length
-        ? guides.map(function (guide) {
-            return `
-              <tr>
-                <td>${escapeHtml(guide.name || '-')}</td>
-                <td>${escapeHtml(guide.phone || '-')}</td>
-                <td>${escapeHtml(formatGuideLanguages(guide.languages))}</td>
-                <td>${escapeHtml(guide.intentions.join(', ') || '-')}</td>
-                <td>${t(guide.is_active ? 'guideAdmin.activeStatus' : 'guideAdmin.inactiveStatus')}</td>
-                <td>
-                  <div class="table-actions">
-                    <button class="button button--secondary-dark" type="button" data-guide-action="edit" data-guide-id="${guide.id}">${t('guideAdmin.edit')}</button>
-                    <button class="button button--secondary-dark" type="button" data-guide-action="delete" data-guide-id="${guide.id}">${t('guideAdmin.delete')}</button>
-                  </div>
-                </td>
-              </tr>
-            `;
-          }).join('')
-        : `<tr><td colspan="6">${t('guideAdmin.noGuides')}</td></tr>`;
-    }
-  }
-
-  if (entriesBody && !loginForm) {
-    renderEntries(getEntries());
-  }
-
-  function renderEntries(entries) {
-    lastRenderedEntries = entries;
-    entriesBody.innerHTML = entries.length
-      ? entries.map(function (entry) {
-          return `
-            <tr>
-              <td>${formatDate(entry.created_at)}</td>
-              <td>${escapeHtml(entry.name || '-')}</td>
-              <td>${escapeHtml(entry.phone || '-')}</td>
-              <td>${escapeHtml(formatDistrict(entry.district))}</td>
-              <td>${escapeHtml(entry.message || '-')}</td>
-            </tr>
-          `;
-        }).join('')
-      : `<tr><td colspan="5">${t('admin.noEntries')}</td></tr>`;
-  }
-
-  async function loadPublicGuides() {
-    if (!supabaseClient) return;
-
-    try {
-      const { data, error } = await supabaseClient
-        .from('guide_numbers')
-        .select('name, phone, languages, intentions, is_active')
-        .eq('is_active', true);
-
-      if (error) throw error;
-
-      const activeGuides = (data || []).map(normalizeGuide).filter(function (guide) {
-        return guide.is_active;
-      });
-
-      if (activeGuides.length) {
-        guideNumbers = activeGuides;
-      }
-    } catch {
-      guideNumbers = fallbackGuideNumbers.slice();
-    }
-  }
-
-  function normalizeGuide(guide) {
-    return {
-      ...guide,
-      languages: Array.isArray(guide.languages) ? guide.languages : [],
-      intentions: Array.isArray(guide.intentions) ? guide.intentions : [],
-      is_active: guide.is_active !== false
-    };
-  }
-
-  function formatGuideLanguages(languages) {
-    const labels = {
-      en: 'English',
-      hi: 'Hindi',
-      ml: 'Malayalam',
-      ar: 'Arabic'
-    };
-
-    return languages.map(function (language) {
-      return labels[language] || language;
-    }).join(', ') || '-';
-  }
-
-  function formatDate(value) {
-    if (!value) return '-';
-    const locale = currentLanguage === 'hi'
-      ? 'hi-IN'
-      : currentLanguage === 'ml'
-        ? 'ml-IN'
-        : currentLanguage === 'ar'
-          ? 'ar-SA'
-          : 'en-IN';
-    return new Date(value).toLocaleString(locale);
-  }
-
-  function formatDistrict(value) {
-    if (!value) return '-';
-
-    const key = value
-      .toLowerCase()
-      .replace(/[^a-z]/g, '');
-    const districtKey = `district.${key}`;
-
-    return translations.en[districtKey] ? t(districtKey) : value;
-  }
-
-  function escapeHtml(value) {
-    return String(value)
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&#039;');
+  const accessLink = document.getElementById('accessLink');
+  if (accessLink && window.nicheAccessOrigin) {
+    const destination = new URL(window.nicheAccessOrigin);
+    if (accessLink.hasAttribute('data-admin-entry')) destination.searchParams.set('view', 'site');
+    accessLink.href = destination.href;
+    accessLink.hidden = false;
   }
 })();

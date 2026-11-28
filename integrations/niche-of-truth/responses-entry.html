@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Feedback Login | Niche of Truth</title>
+    <link rel="icon" href="./assets/nicheoftruth-logo.png">
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body class="page">
+    <header class="topbar">
+      <a class="brand brand--dark" href="./index.html">
+        <span class="brand__mark brand__mark--image">
+          <img src="./assets/nicheoftruth-logo.png" alt="" aria-hidden="true">
+        </span>
+        <span>
+          <strong data-i18n="brand.name">Niche of Truth</strong>
+          <small data-i18n="brand.admin">Feedback admin</small>
+        </span>
+      </a>
+      <label class="language-control language-control--dark">
+        <span data-i18n="language.label">Language</span>
+        <select id="languageSelect" aria-label="Language">
+          <option value="en">English</option>
+          <option value="hi">Hindi</option>
+          <option value="ml">Malayalam</option>
+          <option value="ar">Arabic</option>
+        </select>
+      </label>
+    </header>
+
+    <main class="table-shell">
+      <section class="panel panel--wide" id="loginPanel">
+        <p class="eyebrow eyebrow--dark" data-i18n="admin.loginEyebrow">Admin login</p>
+        <h1 data-i18n="admin.entriesTitle">Feedback entries</h1>
+        <p class="muted" data-i18n="admin.loginIntro">Login to view submitted feedback.</p>
+
+        <a id="accessLink" class="button button--primary" data-admin-entry data-i18n="admin.accessLink" hidden>Sign in to access management</a>
+      </section>
+    </main>
+
+    <script src="./site-config.js"></script>
+    <script src="./script.js"></script>
+  </body>
+</html>

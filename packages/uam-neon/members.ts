@@ -1,0 +1,304 @@
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
+import type { PoolClient } from 'pg';
+import { appScope, code, email, phone, registrationSchema, role, uuid, type AppConfig, type Role, type State } from '../uam-contracts/index.ts';
+import { active, canManage, permits, privileged, type Access } from '../uam-core/policy.ts';
+import { resendEmail, twilioVerify } from '../uam-delivery/providers.ts';
+import { identity, type Identity } from './auth.ts';
+import { allowRate, database, digest, one, required, transaction } from './db.ts';
+import { action, appOrigin, assertReady, endpoint, guard, HttpError, input, json, networkKey } from './http.ts';
+
+type Member = Access & { id: string; mobile: string; mobile_verified_at: Date | null; security_version: number };
+type Target = { id: string; scope: string; state: State; assigned_role: Role | null; proposed_role: Role | null; mobile_verified_at: Date | null };
+type Db = Pick<PoolClient, 'query'>;
+
+async function member(db: Db, app: string, actor: Identity) {
+  return one<Member>(db, `SELECT id, mobile, mobile_verified_at, security_version, state, scope, assigned_role AS role,
+    approved_at IS NOT NULL AS approved, $4 AND email = $5 AS "emailVerified", mobile_verified_at IS NOT NULL AS "mobileVerified",
+    ARRAY(SELECT permission FROM uam.role_permissions p WHERE p.app_key = m.app_key AND p.role = m.assigned_role) AS permissions
+    FROM uam.members m WHERE app_key = $1 AND auth_issuer = $2 AND auth_subject = $3`,
+  [app, actor.issuer, actor.id, actor.emailVerified, actor.email]);
+}
+
+async function current(db: Db, app: string, actor: Identity) {
+  const row = await member(db, app, actor);
+  if (!row?.emailVerified) throw new HttpError(403, 'verified_membership_required');
+  return row;
+}
+
+async function audit(db: Db, app: string, trace: string, actor: string, event: string, target?: string, details = {}) {
+  await db.query('INSERT INTO uam.audit_events(app_key, trace_id, actor_id, target_id, action, details) VALUES ($1,$2,$3,$4,$5,$6)',
+    [app, trace, actor, target ?? null, event, JSON.stringify(details)]);
+}
+
+async function lockApp(db: Db, app: string) {
+  if (!await one(db, 'SELECT app_key FROM uam.apps WHERE app_key=$1 FOR UPDATE', [app])) throw new HttpError(503, 'app_unavailable');
+}
+
+async function elevated(db: Db, app: string, actor: Identity, row: Member) {
+  return !!await one(db, `SELECT 1 FROM uam.challenges WHERE app_key=$1 AND member_id=$2 AND session_id=$3 AND security_version=$4
+    AND destination=$5 AND purpose='stepup' AND consumed_at > now() - interval '10 minutes' LIMIT 1`,
+  [app, row.id, actor.sessionId, row.security_version, row.mobile]);
+}
+
+async function manage(db: Db, app: string, actor: Identity) {
+  const row = await current(db, app, actor);
+  if (!active(row) || !privileged(row.role)) throw new HttpError(403, 'forbidden');
+  if (!await elevated(db, app, actor, row)) throw new HttpError(403, 'step_up_required');
+  return row;
+}
+
+export async function accessFor(db: Db, app: string, actor: Identity, permission: string, scope: string | null) {
+  const row = await current(db, app, actor);
+  if (!permits(row, permission, scope ?? row.scope)) throw new HttpError(403, 'forbidden');
+  if (privileged(row.role) && !await elevated(db, app, actor, row)) throw new HttpError(403, 'step_up_required');
+  return row;
+}
+
+function sms() {
+  if (required('SMS_VERIFICATION_PROVIDER') !== 'twilio') throw new Error('Unsupported SMS provider');
+  return twilioVerify(required('SMS_PROVIDER_SERVICE_ID'), required('SMS_PROVIDER_API_KEY'), required('SMS_PROVIDER_API_SECRET'));
+}
+
+function invitations() {
+  if (required('EMAIL_DELIVERY_PROVIDER') !== 'resend') throw new Error('Unsupported mail provider');
+  return resendEmail(required('EMAIL_PROVIDER_API_KEY'), required('EMAIL_FROM'));
+}
+
+const purposeSchema = z.enum(['mobile','stepup']);
+const verification = z.strictObject({ purpose: purposeSchema });
+const check = z.strictObject({ purpose: purposeSchema, challenge: uuid, code });
+const invitation = z.strictObject({ id: uuid, email, role: role.exclude(['SUPER_ADMIN']), scope: z.string().min(1).max(100) });
+const change = z.discriminatedUnion('operation', [
+  z.strictObject({ target: uuid, operation: z.enum(['approve','assign']), role, scope: z.string().min(1).max(100) }),
+  z.strictObject({ target: uuid, operation: z.enum(['reject','suspend','deactivate','reactivate','reopen']), reason: z.enum(['reviewed','policy','requested','security']) }),
+]);
+const permissionChange = z.strictObject({ role: role.exclude(['SUPER_ADMIN']), permissions: z.array(z.string().max(100)).max(100) });
+const invitationSession = z.strictObject({ token: z.string().regex(/^[\da-f-]{36}\.[\w-]{43}$/) });
+
+function inviteSignature(app: string, id: string) {
+  return digest('INVITE_TOKEN_HMAC_KEY', `${app}:${id}`);
+}
+
+function verifiedInvite(app: string, token: string) {
+  const parsed = invitationSession.safeParse({ token });
+  if (!parsed.success) throw new HttpError(400, 'invalid_invitation');
+  const [id, signature] = parsed.data.token.split('.');
+  const expected = inviteSignature(app, id);
+  if (!uuid.safeParse(id).success || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) throw new HttpError(400, 'invalid_invitation');
+  return id;
+}
+
+function inviteCookie(value: string, age: number) {
+  return new Headers({ 'Set-Cookie': `__Host-uam-invitation=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${age}` });
+}
+
+function subjectScope(config: AppConfig, fields: Record<string, string | number | undefined>) {
+  const requested = config.scopeField && fields[config.scopeField];
+  return typeof requested === 'string' && requested !== appScope && config.scopes.includes(requested) ? requested : 'unassigned';
+}
+
+export function uamEndpoint(config: AppConfig) {
+  const app = config.key;
+  return endpoint(async (request, trace) => {
+    const route = action(request);
+    guard(request, ['status','admin','audit'].includes(route ?? '') ? 'GET' : 'POST');
+    assertReady(config.noticeVersion);
+    if (route === 'invitation-session') {
+      const data = await input(request, invitationSession);
+      const id = verifiedInvite(app, data.token);
+      if (!await one(database(), 'SELECT id FROM uam.invitations WHERE app_key=$1 AND id=$2 AND redeemed_at IS NULL AND expires_at>now()', [app, id])) {
+        throw new HttpError(400, 'invalid_invitation');
+      }
+      return json({ ok: true }, 200, inviteCookie(data.token, 86_400));
+    }
+    const actor = await identity(request);
+    const db = database();
+
+    if (route === 'status') {
+      const row = await member(db, app, actor);
+      return json({ registered: !!row, emailVerified: actor.emailVerified, emailBound: row?.emailVerified ?? false,
+        mobileVerified: row?.mobileVerified ?? false, state: row?.state, role: row?.role, active: !!row && active(row),
+        permissions: row?.permissions ?? [], stepUp: !!row && privileged(row.role) && await elevated(db, app, actor, row) });
+    }
+
+    if (route === 'register') {
+      if (!actor.emailVerified) throw new HttpError(403, 'email_verification_required');
+      const data = await input(request, registrationSchema(config));
+      const destination = phone.safeParse(data.fields[config.contactField]);
+      if (!destination.success) throw new HttpError(400, 'invalid_input');
+      const token = request.headers.get('cookie')?.split(';').map(value => value.trim())
+        .find(value => value.startsWith('__Host-uam-invitation='))?.slice('__Host-uam-invitation='.length);
+      await transaction(async tx => {
+        await lockApp(tx, app);
+        const existing = await member(tx, app, actor);
+        if (existing) return;
+        let scope = subjectScope(config, data.fields);
+        let proposal: Role | null = null;
+        let inviteId: string | undefined;
+        if (token) {
+          const id = verifiedInvite(app, token);
+          const invite = await one<{ id: string; role: Role; scope: string }>(tx, `SELECT id, role, scope FROM uam.invitations
+            WHERE app_key=$1 AND id=$2 AND email=$3 AND redeemed_at IS NULL AND expires_at>now() FOR UPDATE`, [app, id, actor.email]);
+          if (!invite) throw new HttpError(400, 'invalid_invitation');
+          scope = invite.scope;
+          proposal = invite.role;
+          inviteId = invite.id;
+        }
+        const created = await one<{ id: string }>(tx, `INSERT INTO uam.members
+          (app_key,auth_issuer,auth_subject,email,mobile,profile,requested_role,proposed_role,scope)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING RETURNING id`,
+        [app, actor.issuer, actor.id, actor.email, destination.data, JSON.stringify(data.fields), data.requestedRole, proposal, scope]);
+        if (!created) throw new HttpError(409, 'membership_conflict');
+        await tx.query('INSERT INTO uam.consent_receipts (app_key,member_id,notice_version,locale) VALUES ($1,$2,$3,$4)', [app, created.id, data.noticeVersion, 'en']);
+        if (inviteId) await tx.query('UPDATE uam.invitations SET redeemed_by=$3, redeemed_at=now() WHERE app_key=$1 AND id=$2', [app, inviteId, created.id]);
+        await audit(tx, app, trace, created.id, 'access_requested', created.id);
+      });
+      return json({ ok: true }, 200, inviteCookie('', 0));
+    }
+
+    if (route === 'send-code' || route === 'check-code') {
+      const data = route === 'send-code' ? await input(request, verification) : await input(request, check);
+      const provider = sms();
+      const row = await current(db, app, actor);
+      if (data.purpose === 'mobile' ? row.state !== 'PENDING' || row.mobileVerified : !active(row) || !privileged(row.role)) {
+        throw new HttpError(403, 'verification_unavailable');
+      }
+      if (route === 'send-code') {
+        const keys = [
+          [`${app}:sms:member:${row.id}`, 60, 1], [`${app}:sms:destination:${row.mobile}`, 3600, 5],
+          [`${app}:sms:network:${networkKey(request)}`, 3600, 30],
+        ] as const;
+        for (const [key, seconds, limit] of keys) if (!await allowRate(db, key, seconds, limit)) throw new HttpError(429, 'try_again_later');
+        const issued = await one<{ id: string }>(db, `INSERT INTO uam.challenges
+          (app_key,member_id,purpose,session_id,security_version,destination) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        [app, row.id, data.purpose, actor.sessionId, row.security_version, row.mobile]);
+        const reference = await provider.startVerification(row.mobile);
+        await db.query('UPDATE uam.challenges SET provider_ref=$3 WHERE app_key=$1 AND id=$2', [app, issued.id, reference]);
+        return json({ challenge: issued.id });
+      }
+      if (!('code' in data) || typeof data.code !== 'string' || !('challenge' in data)) throw new HttpError(400, 'invalid_input');
+      if (!await allowRate(db, `${app}:check:destination:${row.mobile}`, 900, 20)) throw new HttpError(429, 'try_again_later');
+      const attempt = await one<{ provider_ref: string }>(db, `UPDATE uam.challenges SET attempts=attempts+1
+        WHERE app_key=$1 AND id=$2 AND member_id=$3 AND purpose=$4 AND session_id=$5 AND security_version=$6
+        AND destination=$7 AND expires_at>now() AND consumed_at IS NULL AND provider_ref IS NOT NULL AND attempts<5 RETURNING provider_ref`,
+      [app, data.challenge, row.id, data.purpose, actor.sessionId, row.security_version, row.mobile]);
+      if (!attempt || !await provider.checkVerification(attempt.provider_ref, row.mobile, data.code)) throw new HttpError(400, 'invalid_code');
+      await transaction(async tx => {
+        await lockApp(tx, app);
+        const latest = await current(tx, app, actor);
+        if (latest.id !== row.id || latest.mobile !== row.mobile || latest.security_version !== row.security_version ||
+          (data.purpose === 'mobile' ? latest.state !== 'PENDING' : !active(latest) || !privileged(latest.role))) throw new HttpError(409, 'verification_changed');
+        if (!await one(tx, `UPDATE uam.challenges SET consumed_at=now() WHERE app_key=$1 AND id=$2 AND consumed_at IS NULL
+          AND expires_at>now() RETURNING id`, [app, data.challenge])) throw new HttpError(400, 'invalid_code');
+        if (data.purpose === 'mobile') await tx.query('UPDATE uam.members SET mobile_verified_at=now(), updated_at=now() WHERE app_key=$1 AND id=$2', [app, row.id]);
+        await audit(tx, app, trace, row.id, data.purpose === 'mobile' ? 'mobile_verified' : 'step_up_verified', row.id);
+      });
+      return json({ ok: true });
+    }
+
+    if (route === 'admin' || route === 'audit') {
+      const row = await manage(db, app, actor);
+      if (route === 'audit') {
+        if (row.role !== 'SUPER_ADMIN') throw new HttpError(403, 'forbidden');
+        const result = await db.query(`SELECT id, actor_id, target_id, action, details, trace_id, created_at
+          FROM uam.audit_events WHERE app_key=$1 ORDER BY id DESC LIMIT 100`, [app]);
+        return json({ events: result.rows });
+      }
+      if (!permits(row, 'users.list', row.scope)) throw new HttpError(403, 'forbidden');
+      const result = await db.query(`SELECT id, state, requested_role, proposed_role, assigned_role, scope, mobile_verified_at IS NOT NULL AS mobile_verified,
+        profile->>$4 AS name, created_at FROM uam.members WHERE app_key=$1 AND ($2='*' OR scope=$2) AND
+        ($3 OR (assigned_role IS NULL OR assigned_role NOT IN ('ADMIN','SUPER_ADMIN')) AND proposed_role IS DISTINCT FROM 'ADMIN')
+        ORDER BY (state='PENDING') DESC, created_at DESC, id LIMIT 100`, [app, row.scope, row.role === 'SUPER_ADMIN', config.displayNameField]);
+      const grid = row.role === 'SUPER_ADMIN' ? (await db.query('SELECT role, permission FROM uam.role_permissions WHERE app_key=$1 ORDER BY role,permission', [app])).rows : [];
+      return json({ members: result.rows, grid });
+    }
+
+    if (route === 'member-detail') {
+      const data = await input(request, z.strictObject({ id: uuid }));
+      return transaction(async tx => {
+        await lockApp(tx, app);
+        const row = await manage(tx, app, actor);
+        const target = await one<Target & { profile: Record<string, unknown>; email: string }>(tx,
+          'SELECT id, scope, assigned_role, proposed_role, profile, email FROM uam.members WHERE app_key=$1 AND id=$2', [app, data.id]);
+        if (!target || !canManage(row, 'users.profile.read', target.scope, target.assigned_role ?? target.proposed_role)) throw new HttpError(403, 'forbidden');
+        await audit(tx, app, trace, row.id, 'member_profile_viewed', target.id);
+        return json({ profile: target.profile, email: target.email });
+      });
+    }
+
+    if (route === 'invite') {
+      const data = await input(request, invitation);
+      if (!config.scopes.includes(data.scope)) throw new HttpError(400, 'invalid_scope');
+      const mail = invitations();
+      const token = `${data.id}.${inviteSignature(app, data.id)}`;
+      await transaction(async tx => {
+        await lockApp(tx, app);
+        const row = await manage(tx, app, actor);
+        if (!canManage(row, 'users.invite', data.scope, data.role)) throw new HttpError(403, 'forbidden');
+        const pending = await one(tx, `INSERT INTO uam.invitations(app_key,id,email,role,scope,created_by)
+          VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id`, [app, data.id, data.email, data.role, data.scope, row.id]);
+        if (pending) await audit(tx, app, trace, row.id, 'invitation_created', undefined, { inviteId: data.id, role: data.role, scope: data.scope });
+        else if (!await one(tx, `SELECT id FROM uam.invitations WHERE app_key=$1 AND id=$2 AND email=$3 AND role=$4 AND scope=$5
+          AND created_by=$6 AND redeemed_at IS NULL AND expires_at>now()`, [app, data.id, data.email, data.role, data.scope, row.id])) throw new HttpError(409, 'invitation_conflict');
+      });
+      await mail.sendInvitation({ to: data.email, origin: appOrigin(), token, id: data.id });
+      return json({ ok: true });
+    }
+
+    if (route === 'permissions') {
+      const data = await input(request, permissionChange);
+      if (data.permissions.some(permission => !config.permissions.includes(permission))) throw new HttpError(400, 'invalid_permission');
+      await transaction(async tx => {
+        await lockApp(tx, app);
+        const row = await manage(tx, app, actor);
+        if (row.role !== 'SUPER_ADMIN') throw new HttpError(403, 'forbidden');
+        await tx.query('DELETE FROM uam.role_permissions WHERE app_key=$1 AND role=$2', [app, data.role]);
+        await tx.query('INSERT INTO uam.role_permissions(app_key,role,permission) SELECT $1,$2,unnest($3::text[])', [app, data.role, [...new Set(data.permissions)]]);
+        await audit(tx, app, trace, row.id, 'permissions_updated', undefined, { role: data.role, permissions: [...new Set(data.permissions)] });
+      });
+      return json({ ok: true });
+    }
+
+    if (route === 'member-change') {
+      const data = await input(request, change);
+      await transaction(async tx => {
+        await lockApp(tx, app);
+        const row = await manage(tx, app, actor);
+        const target = await one<Target>(tx, `SELECT id, scope, state, assigned_role, proposed_role, mobile_verified_at FROM uam.members
+          WHERE app_key=$1 AND id=$2 FOR UPDATE`, [app, data.target]);
+        if (!target) throw new HttpError(404, 'member_not_found');
+        const operation = data.operation;
+        const permission = ['approve','reject','reopen'].includes(operation) ? 'users.approve' : operation === 'assign' ? 'users.assign' : 'users.lifecycle';
+        if (row.id === target.id || !canManage(row, permission, target.scope, target.assigned_role ?? target.proposed_role)) throw new HttpError(403, 'forbidden');
+        if (target.assigned_role === 'SUPER_ADMIN' && target.state === 'ACTIVE') {
+          const other = await one(tx, `SELECT 1 FROM uam.members WHERE app_key=$1 AND id<>$2 AND state='ACTIVE' AND assigned_role='SUPER_ADMIN' LIMIT 1`, [app, target.id]);
+          if (!other) throw new HttpError(409, 'last_super_admin');
+        }
+        if ('role' in data) {
+          if (!config.scopes.includes(data.scope) || (data.role === 'SUPER_ADMIN' && data.scope !== appScope)) throw new HttpError(400, 'invalid_scope');
+          if (!canManage(row, permission, data.scope, data.role)) throw new HttpError(403, 'forbidden');
+          if (operation === 'approve' && target.state === 'ACTIVE' && target.assigned_role === data.role && target.scope === data.scope) return;
+          if ((operation === 'approve' ? target.state !== 'PENDING' : target.state !== 'ACTIVE') || !target.mobile_verified_at) throw new HttpError(409, 'invalid_transition');
+          await tx.query(`UPDATE uam.members SET state='ACTIVE', assigned_role=$3, scope=$4, approved_at=now(), approved_by=$5,
+            security_version=security_version+1, updated_at=now() WHERE app_key=$1 AND id=$2`, [app, target.id, data.role, data.scope, row.id]);
+        } else {
+          const transitions = { reject: ['PENDING','REJECTED'], suspend: ['ACTIVE','SUSPENDED'], deactivate: ['ACTIVE','DEACTIVATED'],
+            reactivate: ['SUSPENDED','ACTIVE'], reopen: ['REJECTED','PENDING'] } as const;
+          const [from, to] = transitions[data.operation];
+          if (target.state === to) return;
+          if (target.state !== from && !(operation === 'deactivate' && target.state === 'SUSPENDED') &&
+            !(operation === 'reopen' && target.state === 'DEACTIVATED')) throw new HttpError(409, 'invalid_transition');
+          await tx.query(`UPDATE uam.members SET state=$3, security_version=security_version+1,
+            approved_at=CASE WHEN $3='DEACTIVATED' THEN NULL ELSE approved_at END,
+            mobile_verified_at=CASE WHEN state='DEACTIVATED' AND $3='PENDING' THEN NULL ELSE mobile_verified_at END,
+            updated_at=now() WHERE app_key=$1 AND id=$2`, [app, target.id, to]);
+        }
+        await audit(tx, app, trace, row.id, `member_${operation}`, target.id, 'role' in data ? { role: data.role, scope: data.scope } : { reason: data.reason });
+      });
+      return json({ ok: true });
+    }
+
+    throw new HttpError(404, 'not_found');
+  });
+}

@@ -1,0 +1,22 @@
+{
+  "name": "niche-of-truth",
+  "private": true,
+  "type": "module",
+  "workspaces": ["apps/uam-web"],
+  "scripts": {
+    "build": "npm run build --workspace @niche/uam-web",
+    "check": "tsc --noEmit && node --check script.js",
+    "test": "node --test tests/*.test.ts",
+    "build:public": "node integrations/niche-of-truth/build-public.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.16.3",
+    "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.6",
+    "typescript": "~5.9.3"
+  }
+}

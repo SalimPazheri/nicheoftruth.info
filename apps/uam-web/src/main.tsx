@@ -1,0 +1,159 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { appConfig } from '../../../integrations/niche-of-truth/config.ts';
+import { registrationSchema, type Role, type State } from '../../../packages/uam-contracts/index.ts';
+import { api, message } from './client.ts';
+import { Admin } from './admin.tsx';
+import './style.css';
+
+type Status = { registered: boolean; emailVerified: boolean; emailBound: boolean; mobileVerified: boolean; state?: State; role?: Role; active: boolean; permissions: string[]; stepUp: boolean };
+type Mode = 'sign-in' | 'sign-up' | 'forgot-password' | 'reset-password';
+
+const params = new URLSearchParams(location.search);
+const resetToken = params.get('token');
+const invitationFromLink = new URLSearchParams(location.hash.slice(1)).get('invite');
+if (resetToken || invitationFromLink) {
+  params.delete('token');
+  history.replaceState(null, '', `${location.pathname}${params.size ? `?${params}` : ''}`);
+}
+
+function AccessApp() {
+  const [status, setStatus] = useState<Status | null>();
+  const [mode, setMode] = useState<Mode>(resetToken ? 'reset-password' : invitationFromLink ? 'sign-up' : 'sign-in');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [challenge, setChallenge] = useState<string>();
+  const [view, setView] = useState(params.get('view') === 'site' ? 'site' : 'people');
+
+  async function refresh() {
+    try { setStatus(await api<Status>('uam', 'status')); }
+    catch (fault) {
+      if (fault instanceof Error && fault.message === 'sign_in_required') setStatus(null);
+      else throw fault;
+    }
+  }
+  useEffect(() => {
+    async function initialize() {
+      if (invitationFromLink) {
+        try { await api('uam', 'invitation-session', { token: invitationFromLink }); }
+        catch (fault) { setError(message(fault)); }
+      }
+      await refresh();
+    }
+    void initialize().catch(fault => { setStatus(null); setError(message(fault)); });
+  }, []);
+
+  async function run(work: () => Promise<void>) {
+    setError(''); setNotice(''); setBusy(true);
+    try { await work(); } catch (fault) { setError(message(fault)); } finally { setBusy(false); }
+  }
+  function handle(work: (data: FormData) => Promise<void>) {
+    return (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      void run(() => work(data));
+    };
+  }
+  async function credentials(data: FormData) {
+    const email = data.get('email');
+    const password = data.get('password');
+    if ((mode === 'sign-up' || mode === 'reset-password') && password !== data.get('confirm')) {
+      setError('The passwords must match.'); return;
+    }
+    if (mode === 'sign-up') {
+      await api('auth', mode, { email, password, name: data.get('name') });
+      setNotice('Check your email for a verification link, then sign in to finish your request.');
+      setMode('sign-in');
+    } else if (mode === 'forgot-password') {
+      await api('auth', mode, { email });
+      setNotice('If this address has an account, a reset link will arrive shortly.');
+    } else if (mode === 'reset-password') {
+      await api('auth', mode, { token: resetToken, newPassword: password });
+      setMode('sign-in'); setNotice('Your password has been reset. Sign in with your new password.');
+      await refresh();
+    } else {
+      await api('auth', mode, { email, password });
+      await refresh();
+    }
+  }
+
+  let content: ReactNode;
+  const privileged = status?.role === 'ADMIN' || status?.role === 'SUPER_ADMIN';
+  const canViewSite = privileged || status?.permissions.some(permission => ['feedback.read','guides.read','guides.manage'].includes(permission));
+  if (status === undefined && mode !== 'reset-password') content = <p role="status">Checking your session…</p>;
+  else if (!status || mode === 'reset-password') {
+    const title: Record<Mode, string> = { 'sign-in': 'Sign in', 'sign-up': 'Request access', 'forgot-password': 'Forgot password', 'reset-password': 'Choose a new password' };
+    content = <>
+      <h1>{title[mode]}</h1>
+      <form className="fields" onSubmit={handle(credentials)} key={mode}>
+        {mode === 'sign-up' && <label>Full name<input name="name" autoComplete="name" maxLength={160} required /></label>}
+        {mode !== 'reset-password' && <label>Email address<input name="email" type="email" autoComplete="email" required /></label>}
+        {mode !== 'forgot-password' && <label>Password<input name="password" type="password" minLength={mode === 'sign-in' ? 1 : 12} maxLength={128} autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'} required /></label>}
+        {(mode === 'sign-up' || mode === 'reset-password') && <label>Confirm password<input name="confirm" type="password" autoComplete="new-password" required /></label>}
+        <button disabled={busy} type="submit">{mode === 'forgot-password' ? 'Send reset link' : title[mode]}</button>
+      </form>
+      <div className="actions">
+        {mode !== 'sign-in' && <button className="subtle" onClick={() => { setMode('sign-in'); setError(''); }}>Back to sign in</button>}
+        {mode === 'sign-in' && <><button className="subtle" onClick={() => setMode('sign-up')}>Request access</button><button className="subtle" onClick={() => setMode('forgot-password')}>Forgot password</button></>}
+      </div>
+      {mode === 'sign-in' && <details><summary>Resend verification email</summary><form className="fields" onSubmit={handle(async data => {
+        await api('auth', 'resend-email', { email: data.get('email') }); setNotice('If this address is eligible, a verification email will arrive shortly.');
+      })}><label>Email address<input name="email" type="email" autoComplete="email" required /></label><button disabled={busy}>Send verification email</button></form></details>}
+    </>;
+  } else if (!status.emailVerified || (status.registered && !status.emailBound)) {
+    content = <><h1>Verify your email address</h1><p>Your verified email must match your access request. Check your inbox or contact an administrator if your address has changed.</p><button onClick={() => void run(refresh)} disabled={busy}>Check status</button></>;
+  } else if (!status.registered) {
+    content = <><h1>Complete your access request</h1><form className="fields grid" onSubmit={handle(async data => {
+      const fields: Record<string, string | number> = {};
+      for (const [name, field] of Object.entries(appConfig.fields)) {
+        const value = String(data.get(name) ?? '').trim();
+        if (value) fields[name] = field.type === 'number' ? Number(value) : value;
+      }
+      const request = registrationSchema(appConfig).safeParse({ fields, requestedRole: data.get('requestedRole'),
+        noticeVersion: appConfig.noticeVersion, consent: data.get('consent') === 'on' });
+      if (!request.success) throw new Error('invalid_input');
+      await api('uam', 'register', request.data); await refresh();
+    })}>
+      {Object.entries(appConfig.fields).map(([name, field]) => <label key={name}>{field.label}{field.type === 'textarea'
+        ? <textarea name={name} required={field.required} rows={3} /> : <input name={name} type={field.type} required={field.required} />}</label>)}
+      <label>Requested role<select name="requestedRole">{appConfig.requestableRoles.map(role => <option key={role}>{role}</option>)}</select></label>
+      <fieldset className="wide"><legend>Privacy notice</legend><p>{appConfig.notice}</p><label className="check"><input type="checkbox" name="consent" required /> I consent to use of these details for this access request.</label></fieldset>
+      <button disabled={busy}>Submit access request</button>
+    </form></>;
+  } else if ((status.state === 'PENDING' && !status.mobileVerified) || (status.active && privileged && !status.stepUp)) {
+    const purpose = status.active ? 'stepup' : 'mobile';
+    content = <>
+      <h1>{purpose === 'mobile' ? 'Verify your mobile number' : 'Verify administrative access'}</h1>
+      <p>We’ll send a one-time code to your registered mobile number.</p>
+      <button className="subtle" disabled={busy} onClick={() => void run(async () => {
+        const result = await api<{ challenge: string }>('uam', 'send-code', { purpose });
+        setChallenge(result.challenge); setNotice('Verification code sent.');
+      })}>{challenge ? 'Send a new code' : 'Send verification code'}</button>
+      {challenge && <form className="fields" onSubmit={handle(async data => {
+        await api('uam', 'check-code', { purpose, challenge, code: data.get('code') }); setChallenge(undefined); await refresh();
+      })}><label>Verification code<input name="code" inputMode="numeric" autoComplete="one-time-code" required /></label><button disabled={busy}>Verify code</button></form>}
+    </>;
+  } else if (!status.active) {
+    const state = status.state === 'PENDING' ? 'Pending approval' : status.state === 'REJECTED' ? 'Request declined' : status.state === 'SUSPENDED' ? 'Account suspended' : 'Account deactivated';
+    content = <><h1>{state}</h1><p>{status.state === 'PENDING' ? 'Your email and mobile are verified. A reviewer will decide your access request.' : 'Contact an administrator for help with your access.'}</p><button disabled={busy} onClick={() => void run(refresh)}>Check status</button></>;
+  } else {
+    content = <>
+      <h1>{privileged ? 'Administration' : 'Access approved'}</h1>
+      {privileged && canViewSite && <nav aria-label="Administration" className="actions">
+        <button className="subtle" aria-pressed={view === 'people'} onClick={() => setView('people')}>People and permissions</button>
+        <button className="subtle" aria-pressed={view === 'site'} onClick={() => setView('site')}>Feedback and guides</button>
+        <button className="subtle" disabled={busy} onClick={() => void run(refresh)}>Check session</button>
+      </nav>}
+      {(privileged || canViewSite) && <Admin key={view} view={!privileged ? 'site' : view} role={status.role} permissions={status.permissions} />}
+    </>;
+  }
+
+  return <><header><span>{appConfig.name}</span>{status && <button className="subtle" disabled={busy} onClick={() => void run(async () => {
+    await api('auth', 'sign-out', {}); setChallenge(undefined); setStatus(null); setMode('sign-in');
+  })}>Sign out</button>}</header><main className={status?.active ? 'panel large' : 'panel'}>
+    {error && <p className="error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}{content}
+  </main></>;
+}
+
+createRoot(document.getElementById('root')!).render(<AccessApp />);

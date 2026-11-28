@@ -1,0 +1,33 @@
+:root { color: #183332; background: #edf1eb; font: 16px/1.5 system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { background: #143e3b; color: #fff; padding: 1rem max(4vw, 1rem); display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+header span { font-weight: 700; }
+.panel { margin: clamp(1rem, 5vw, 4rem) auto; width: min(calc(100% - 2rem), 42rem); padding: clamp(1.2rem, 4vw, 2.7rem); border: 1px solid #d4dfd7; border-radius: .6rem; background: #fff; }
+.large { width: min(calc(100% - 2rem), 72rem); }
+h1 { margin: 0 0 1rem; font-size: clamp(1.8rem, 4vw, 2.75rem); line-height: 1.1; letter-spacing: -.04em; }
+h2 { margin: 1.5rem 0 .5rem; }
+p { max-width: 64ch; }
+.fields { display: grid; gap: .85rem; margin-block: 1rem; }
+.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wide { grid-column: 1 / -1; }
+label { display: grid; gap: .35rem; font-weight: 600; font-size: .92rem; }
+input, select, textarea, button { font: inherit; }
+input:not([type=checkbox]), select, textarea { padding: .55rem .65rem; width: 100%; border: 1px solid #78918b; border-radius: .35rem; background: white; color: inherit; }
+button { padding: .55rem .8rem; color: white; background: #175650; border: 1px solid #175650; border-radius: .35rem; cursor: pointer; justify-self: start; }
+button[disabled] { cursor: wait; opacity: .65; }
+button.subtle { background: #f3f8f5; color: #143e3b; }
+button[aria-pressed=true] { color: white; background: #175650; }
+:focus-visible { outline: 3px solid #aa5616; outline-offset: 2px; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .8rem; }
+.check { display: flex; align-items: baseline; }
+.check input { width: auto; }
+fieldset { border: 1px solid #a3b8b1; border-radius: .35rem; min-width: 0; }
+fieldset p { margin-block-start: 0; }
+.error { color: #8c231b; }
+details { margin-block: 1rem; }
+summary { cursor: pointer; }
+.rows > article { border-top: 1px solid #d4dfd7; padding-block: .7rem; }
+.rows p { margin-block: .2rem; overflow-wrap: anywhere; }
+.muted { color: #4c6460; }
+@media (max-width: 38rem) { .grid { grid-template-columns: 1fr; } }
