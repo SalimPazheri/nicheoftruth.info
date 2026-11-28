@@ -40,5 +40,6 @@ export function registrationSchema(config: AppConfig) {
     ]))),
     requestedRole: z.enum(ordinaryRoles).refine(value => config.requestableRoles.includes(value)),
     noticeVersion: z.literal(config.noticeVersion), consent: z.literal(true),
+    locale: z.enum(['en', 'hi', 'ml', 'ar']).default('en'),
   });
 }

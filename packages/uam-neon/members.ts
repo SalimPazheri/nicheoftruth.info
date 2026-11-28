@@ -150,7 +150,7 @@ export function uamEndpoint(config: AppConfig) {
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING RETURNING id`,
         [app, actor.issuer, actor.id, actor.email, destination.data, JSON.stringify(data.fields), data.requestedRole, proposal, scope]);
         if (!created) throw new HttpError(409, 'membership_conflict');
-        await tx.query('INSERT INTO uam.consent_receipts (app_key,member_id,notice_version,locale) VALUES ($1,$2,$3,$4)', [app, created.id, data.noticeVersion, 'en']);
+        await tx.query('INSERT INTO uam.consent_receipts (app_key,member_id,notice_version,locale) VALUES ($1,$2,$3,$4)', [app, created.id, data.noticeVersion, data.locale]);
         if (inviteId) await tx.query('UPDATE uam.invitations SET redeemed_by=$3, redeemed_at=now() WHERE app_key=$1 AND id=$2', [app, inviteId, created.id]);
         await audit(tx, app, trace, created.id, 'access_requested', created.id);
       });

@@ -36,6 +36,9 @@ test('registration rejects privileged roles and unknown profile fields across co
   const schema = registrationSchema(anotherApp);
   const data = { fields: { contact: 'synthetic' }, requestedRole: 'VOLUNTEER', noticeVersion: appConfig.noticeVersion, consent: true };
   assert.equal(schema.safeParse(data).success, true);
+  assert.equal(schema.parse(data).locale, 'en');
+  assert.equal(schema.parse({ ...data, locale: 'ar' }).locale, 'ar');
+  assert.equal(schema.safeParse({ ...data, locale: 'invalid' }).success, false);
   for (const requestedRole of ['ADMIN','SUPER_ADMIN','WELL_WISHER']) assert.equal(schema.safeParse({ ...data, requestedRole }).success, false);
   assert.equal(schema.safeParse({ ...data, fields: { ...data.fields, assignedRole: 'SUPER_ADMIN' } }).success, false);
   assert.equal(schema.safeParse({ ...data, consent: false }).success, false);

@@ -596,6 +596,7 @@
     }
 
     updateDocumentTitle();
+    updateAccessLink();
   }
 
   function updateDocumentTitle() {
@@ -1048,9 +1049,11 @@
   setupBirthExperience();
   updateVoiceUi();
 
-  const accessLink = document.getElementById('accessLink');
-  if (accessLink && window.nicheAccessOrigin) {
+  function updateAccessLink() {
+    const accessLink = document.getElementById('accessLink');
+    if (!accessLink || !window.nicheAccessOrigin) return;
     const destination = new URL(window.nicheAccessOrigin);
+    destination.searchParams.set('lang', currentLanguage);
     if (accessLink.hasAttribute('data-admin-entry')) destination.searchParams.set('view', 'site');
     accessLink.href = destination.href;
     accessLink.hidden = false;

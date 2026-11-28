@@ -4,6 +4,7 @@ import { appConfig } from '../../../integrations/niche-of-truth/config.ts';
 import { registrationSchema, type Role, type State } from '../../../packages/uam-contracts/index.ts';
 import { api, message } from './client.ts';
 import { Admin } from './admin.tsx';
+import { LocaleContext, locales, useLocale, type Locale } from './locale.ts';
 import './style.css';
 
 type Status = { registered: boolean; emailVerified: boolean; emailBound: boolean; mobileVerified: boolean; state?: State; role?: Role; active: boolean; permissions: string[]; stepUp: boolean };
@@ -17,7 +18,8 @@ if (resetToken || invitationFromLink) {
   history.replaceState(null, '', `${location.pathname}${params.size ? `?${params}` : ''}`);
 }
 
-function AccessApp() {
+function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
+  const { locale, t } = useLocale();
   const [status, setStatus] = useState<Status | null>();
   const [mode, setMode] = useState<Mode>(resetToken ? 'reset-password' : invitationFromLink ? 'sign-up' : 'sign-in');
   const [busy, setBusy] = useState(false);
@@ -81,79 +83,99 @@ function AccessApp() {
   let content: ReactNode;
   const privileged = status?.role === 'ADMIN' || status?.role === 'SUPER_ADMIN';
   const canViewSite = privileged || status?.permissions.some(permission => ['feedback.read','guides.read','guides.manage'].includes(permission));
-  if (status === undefined && mode !== 'reset-password') content = <p role="status">Checking your session…</p>;
+  if (status === undefined && mode !== 'reset-password') content = <p role="status">{t("Checking your session…")}</p>;
   else if (!status || mode === 'reset-password') {
     const title: Record<Mode, string> = { 'sign-in': 'Sign in', 'sign-up': 'Request access', 'forgot-password': 'Forgot password', 'reset-password': 'Choose a new password' };
     content = <>
-      <h1>{title[mode]}</h1>
+      <h1>{t(title[mode])}</h1>
       <form className="fields" onSubmit={handle(credentials)} key={mode}>
-        {mode === 'sign-up' && <label>Full name<input name="name" autoComplete="name" maxLength={160} required /></label>}
-        {mode !== 'reset-password' && <label>Email address<input name="email" type="email" autoComplete="email" required /></label>}
-        {mode !== 'forgot-password' && <label>Password<input name="password" type="password" minLength={mode === 'sign-in' ? 1 : 12} maxLength={128} autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'} required /></label>}
-        {(mode === 'sign-up' || mode === 'reset-password') && <label>Confirm password<input name="confirm" type="password" autoComplete="new-password" required /></label>}
-        <button disabled={busy} type="submit">{mode === 'forgot-password' ? 'Send reset link' : title[mode]}</button>
+        {mode === 'sign-up' && <label>{t("Full name")}<input name="name" autoComplete="name" maxLength={160} required /></label>}
+        {mode !== 'reset-password' && <label>{t("Email address")}<input name="email" type="email" autoComplete="email" required /></label>}
+        {mode !== 'forgot-password' && <label>{t("Password")}<input name="password" type="password" minLength={mode === 'sign-in' ? 1 : 12} maxLength={128} autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'} required /></label>}
+        {(mode === 'sign-up' || mode === 'reset-password') && <label>{t("Confirm password")}<input name="confirm" type="password" autoComplete="new-password" required /></label>}
+        <button disabled={busy} type="submit">{t(mode === 'forgot-password' ? 'Send reset link' : title[mode])}</button>
       </form>
       <div className="actions">
-        {mode !== 'sign-in' && <button className="subtle" onClick={() => { setMode('sign-in'); setError(''); }}>Back to sign in</button>}
-        {mode === 'sign-in' && <><button className="subtle" onClick={() => setMode('sign-up')}>Request access</button><button className="subtle" onClick={() => setMode('forgot-password')}>Forgot password</button></>}
+        {mode !== 'sign-in' && <button className="subtle" onClick={() => { setMode('sign-in'); setError(''); }}>{t("Back to sign in")}</button>}
+        {mode === 'sign-in' && <><button className="subtle" onClick={() => setMode('sign-up')}>{t("Request access")}</button><button className="subtle" onClick={() => setMode('forgot-password')}>{t("Forgot password")}</button></>}
       </div>
-      {mode === 'sign-in' && <details><summary>Resend verification email</summary><form className="fields" onSubmit={handle(async data => {
+      {mode === 'sign-in' && <details><summary>{t("Resend verification email")}</summary><form className="fields" onSubmit={handle(async data => {
         await api('auth', 'resend-email', { email: data.get('email') }); setNotice('If this address is eligible, a verification email will arrive shortly.');
-      })}><label>Email address<input name="email" type="email" autoComplete="email" required /></label><button disabled={busy}>Send verification email</button></form></details>}
+      })}><label>{t("Email address")}<input name="email" type="email" autoComplete="email" required /></label><button disabled={busy}>{t("Send verification email")}</button></form></details>}
     </>;
   } else if (!status.emailVerified || (status.registered && !status.emailBound)) {
-    content = <><h1>Verify your email address</h1><p>Your verified email must match your access request. Check your inbox or contact an administrator if your address has changed.</p><button onClick={() => void run(refresh)} disabled={busy}>Check status</button></>;
+    content = <><h1>{t("Verify your email address")}</h1><p>{t("Your verified email must match your access request. Check your inbox or contact an administrator if your address has changed.")}</p><button onClick={() => void run(refresh)} disabled={busy}>{t("Check status")}</button></>;
   } else if (!status.registered) {
-    content = <><h1>Complete your access request</h1><form className="fields grid" onSubmit={handle(async data => {
+    content = <><h1>{t("Complete your access request")}</h1><form className="fields grid" onSubmit={handle(async data => {
       const fields: Record<string, string | number> = {};
       for (const [name, field] of Object.entries(appConfig.fields)) {
         const value = String(data.get(name) ?? '').trim();
         if (value) fields[name] = field.type === 'number' ? Number(value) : value;
       }
       const request = registrationSchema(appConfig).safeParse({ fields, requestedRole: data.get('requestedRole'),
-        noticeVersion: appConfig.noticeVersion, consent: data.get('consent') === 'on' });
+        noticeVersion: appConfig.noticeVersion, locale, consent: data.get('consent') === 'on' });
       if (!request.success) throw new Error('invalid_input');
       await api('uam', 'register', request.data); await refresh();
     })}>
-      {Object.entries(appConfig.fields).map(([name, field]) => <label key={name}>{field.label}{field.type === 'textarea'
+      {Object.entries(appConfig.fields).map(([name, field]) => <label key={name}>{t(field.label)}{field.type === 'textarea'
         ? <textarea name={name} required={field.required} rows={3} /> : <input name={name} type={field.type} required={field.required} />}</label>)}
-      <label>Requested role<select name="requestedRole">{appConfig.requestableRoles.map(role => <option key={role}>{role}</option>)}</select></label>
-      <fieldset className="wide"><legend>Privacy notice</legend><p>{appConfig.notice}</p><label className="check"><input type="checkbox" name="consent" required /> I consent to use of these details for this access request.</label></fieldset>
-      <button disabled={busy}>Submit access request</button>
+      <label>{t("Requested role")}<select name="requestedRole">{appConfig.requestableRoles.map(role => <option key={role} value={role}>{t(role)}</option>)}</select></label>
+      <fieldset className="wide"><legend>{t("Privacy notice")}</legend><p>{t(appConfig.notice)}</p><label className="check"><input type="checkbox" name="consent" required /> {t("I consent to use of these details for this access request.")}</label></fieldset>
+      <button disabled={busy}>{t("Submit access request")}</button>
     </form></>;
   } else if ((status.state === 'PENDING' && !status.mobileVerified) || (status.active && privileged && !status.stepUp)) {
     const purpose = status.active ? 'stepup' : 'mobile';
     content = <>
-      <h1>{purpose === 'mobile' ? 'Verify your mobile number' : 'Verify administrative access'}</h1>
-      <p>We’ll send a one-time code to your registered mobile number.</p>
+      <h1>{t(purpose === 'mobile' ? 'Verify your mobile number' : 'Verify administrative access')}</h1>
+      <p>{t("We’ll send a one-time code to your registered mobile number.")}</p>
       <button className="subtle" disabled={busy} onClick={() => void run(async () => {
         const result = await api<{ challenge: string }>('uam', 'send-code', { purpose });
         setChallenge(result.challenge); setNotice('Verification code sent.');
-      })}>{challenge ? 'Send a new code' : 'Send verification code'}</button>
+      })}>{t(challenge ? 'Send a new code' : 'Send verification code')}</button>
       {challenge && <form className="fields" onSubmit={handle(async data => {
         await api('uam', 'check-code', { purpose, challenge, code: data.get('code') }); setChallenge(undefined); await refresh();
-      })}><label>Verification code<input name="code" inputMode="numeric" autoComplete="one-time-code" required /></label><button disabled={busy}>Verify code</button></form>}
+      })}><label>{t("Verification code")}<input name="code" inputMode="numeric" autoComplete="one-time-code" required /></label><button disabled={busy}>{t("Verify code")}</button></form>}
     </>;
   } else if (!status.active) {
     const state = status.state === 'PENDING' ? 'Pending approval' : status.state === 'REJECTED' ? 'Request declined' : status.state === 'SUSPENDED' ? 'Account suspended' : 'Account deactivated';
-    content = <><h1>{state}</h1><p>{status.state === 'PENDING' ? 'Your email and mobile are verified. A reviewer will decide your access request.' : 'Contact an administrator for help with your access.'}</p><button disabled={busy} onClick={() => void run(refresh)}>Check status</button></>;
+    content = <><h1>{t(state)}</h1><p>{t(status.state === 'PENDING' ? 'Your email and mobile are verified. A reviewer will decide your access request.' : 'Contact an administrator for help with your access.')}</p><button disabled={busy} onClick={() => void run(refresh)}>{t("Check status")}</button></>;
   } else {
     content = <>
-      <h1>{privileged ? 'Administration' : 'Access approved'}</h1>
-      {privileged && canViewSite && <nav aria-label="Administration" className="actions">
-        <button className="subtle" aria-pressed={view === 'people'} onClick={() => setView('people')}>People and permissions</button>
-        <button className="subtle" aria-pressed={view === 'site'} onClick={() => setView('site')}>Feedback and guides</button>
-        <button className="subtle" disabled={busy} onClick={() => void run(refresh)}>Check session</button>
+      <h1>{t(privileged ? 'Administration' : 'Access approved')}</h1>
+      {privileged && canViewSite && <nav aria-label={t("Administration")} className="actions">
+        <button className="subtle" aria-pressed={view === 'people'} onClick={() => setView('people')}>{t("People and permissions")}</button>
+        <button className="subtle" aria-pressed={view === 'site'} onClick={() => setView('site')}>{t("Feedback and guides")}</button>
+        <button className="subtle" disabled={busy} onClick={() => void run(refresh)}>{t("Check session")}</button>
       </nav>}
       {(privileged || canViewSite) && <Admin key={view} view={!privileged ? 'site' : view} role={status.role} permissions={status.permissions} />}
     </>;
   }
 
-  return <><header><span>{appConfig.name}</span>{status && <button className="subtle" disabled={busy} onClick={() => void run(async () => {
+  return <><header><span>{appConfig.name}</span><div className="header-actions">
+    <label>{t('Language')}<select value={locale} onChange={event => setLocale(event.target.value as Locale)}>
+      {locales.map(code => <option key={code} value={code}>{languageNames[code]}</option>)}
+    </select></label>{status && <button className="subtle" disabled={busy} onClick={() => void run(async () => {
     await api('auth', 'sign-out', {}); setChallenge(undefined); setStatus(null); setMode('sign-in');
-  })}>Sign out</button>}</header><main className={status?.active ? 'panel large' : 'panel'}>
-    {error && <p className="error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}{content}
+  })}>{t("Sign out")}</button>}</div></header><main className={status?.active ? 'panel large' : 'panel'}>
+        {error && <p className="error" role="alert">{t(error)}</p>}{notice && <p role="status">{t(notice)}</p>}{content}
   </main></>;
 }
 
-createRoot(document.getElementById('root')!).render(<AccessApp />);
+const languageNames: Record<Locale, string> = { en: 'English', hi: 'हिन्दी', ml: 'മലയാളം', ar: 'العربية' };
+
+function App() {
+  const [locale, setLocale] = useState<Locale>(() => {
+    const requested = params.get('lang');
+    let saved: string | null = null;
+    try { saved = localStorage.getItem('uam.locale'); } catch { /* Locale selection still works in memory. */ }
+    return locales.find(code => code === requested) ?? locales.find(code => code === saved) ?? 'en';
+  });
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dir = locale === 'ar' ? 'rtl' : 'ltr';
+    try { localStorage.setItem('uam.locale', locale); } catch { /* Storage can be disabled. */ }
+  }, [locale]);
+  return <LocaleContext.Provider value={locale}><AccessApp setLocale={setLocale} /></LocaleContext.Provider>;
+}
+
+createRoot(document.getElementById('root')!).render(<App />);
