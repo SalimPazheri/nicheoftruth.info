@@ -44,6 +44,14 @@ test('registration rejects privileged roles and unknown profile fields across co
   assert.equal(schema.safeParse({ ...data, consent: false }).success, false);
 });
 
+test('registration accepts formatted international phones and stores canonical numbers', () => {
+  const field = appConfig.fields.mobile.validate;
+  assert.equal(field.parse('+1 (202) 555-0123'), '+12025550123');
+  assert.equal(appConfig.fields.whatsapp.validate.parse('+1 202 555 0124'), '+12025550124');
+  assert.equal(field.safeParse('2025550123').success, false);
+  assert.equal(field.safeParse('+1 202 CALL NOW').success, false);
+});
+
 test('same-origin writes require JSON and reject unexpected fields and oversized input', async () => {
   process.env.UAM_APP_ORIGIN = 'https://access.example.test';
   const request = (origin: string, body: string) => new Request('https://access.example.test/api/uam/register', {

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { appConfig } from '../../../integrations/niche-of-truth/config.ts';
-import { registrationSchema, type Role, type State } from '../../../packages/uam-contracts/index.ts';
+import { email as emailSchema, registrationSchema, type Role, type State } from '../../../packages/uam-contracts/index.ts';
 import { api, message } from './client.ts';
 import { Admin } from './admin.tsx';
 import { LocaleContext, locales, useLocale, type Locale } from './locale.ts';
@@ -26,6 +26,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [challenge, setChallenge] = useState<string>();
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [view, setView] = useState(params.get('view') === 'site' ? 'site' : 'people');
 
   async function refresh() {
@@ -50,16 +51,18 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     setError(''); setNotice(''); setBusy(true);
     try { await work(); } catch (fault) { setError(message(fault)); } finally { setBusy(false); }
   }
-  function handle(work: (data: FormData) => Promise<void>) {
+  function handle(work: (data: FormData, form: HTMLFormElement) => Promise<void>) {
     return (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const data = new FormData(event.currentTarget);
-      void run(() => work(data));
+      const form = event.currentTarget;
+      const data = new FormData(form);
+      void run(() => work(data, form));
     };
   }
   async function credentials(data: FormData) {
-    const email = data.get('email');
+    const email = data.get('email')?.toString().trim();
     const password = data.get('password');
+    if (mode !== 'reset-password' && !emailSchema.safeParse(email).success) { setError('Enter a valid email address.'); return; }
     if ((mode === 'sign-up' || mode === 'reset-password') && password !== data.get('confirm')) {
       setError('The passwords must match.'); return;
     }
@@ -88,7 +91,8 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     const address = form.elements.namedItem('email');
     if (!(address instanceof HTMLInputElement) || !address.reportValidity()) return;
     const data = new FormData(form);
-    const email = data.get('email');
+    const email = address.value.trim();
+    if (!emailSchema.safeParse(email).success) { setError('Enter a valid email address.'); return; }
     void run(async () => {
       if (send) {
         await api('auth', 'send-email-code', { email });
@@ -135,7 +139,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       {!status.emailVerified && emailCodeForm}
       <button className="subtle" onClick={() => void run(refresh)} disabled={busy}>{t("Check status")}</button></>;
   } else if (!status.registered) {
-    content = <><h1>{t("Complete your access request")}</h1><form className="fields grid" onSubmit={handle(async data => {
+    content = <><h1>{t("Complete your access request")}</h1><form className="fields grid" onSubmit={handle(async (data, form) => {
       const fields: Record<string, string | number> = {};
       for (const [name, field] of Object.entries(appConfig.fields)) {
         const value = String(data.get(name) ?? '').trim();
@@ -143,11 +147,37 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       }
       const request = registrationSchema(appConfig).safeParse({ fields, requestedRole: data.get('requestedRole'),
         noticeVersion: appConfig.noticeVersion, locale, consent: data.get('consent') === 'on' });
-      if (!request.success) throw new Error('invalid_input');
+      if (!request.success) {
+        const errors: Record<string, string> = {};
+        for (const issue of request.error.issues) {
+          const [group, field] = issue.path;
+          if (group !== 'fields' || typeof field !== 'string' || !Object.hasOwn(appConfig.fields, field)) continue;
+          const kind = appConfig.fields[field].type;
+          errors[field] = fields[field] === undefined ? 'This field is required.'
+            : kind === 'tel' ? 'Start with + and the country code, followed by the phone number.'
+            : kind === 'number' ? 'Enter a valid whole number.' : 'Check the length and format of this field.';
+        }
+        setFieldErrors(errors);
+        const first = Object.keys(errors)[0];
+        if (!first) throw new Error('invalid_input');
+        const field = form.elements.namedItem(first);
+        if (field instanceof HTMLElement) field.focus();
+        return;
+      }
+      setFieldErrors({});
       await api('uam', 'register', request.data); await refresh();
     })}>
-      {Object.entries(appConfig.fields).map(([name, field]) => <label key={name}>{t(field.label)}{field.type === 'textarea'
-        ? <textarea name={name} required={field.required} rows={3} /> : <input name={name} type={field.type} required={field.required} />}</label>)}
+      {Object.entries(appConfig.fields).map(([name, field]) => {
+        const error = fieldErrors[name];
+        const hint = field.type === 'tel' ? `${name}-hint` : undefined;
+        const props = { name, required: field.required, 'aria-invalid': !!error,
+          'aria-describedby': error ? `${name}-error` : hint };
+        return <label key={name}>{t(field.label)}{field.type === 'textarea'
+          ? <textarea {...props} rows={3} /> : <input {...props} type={field.type} />}
+          {error ? <small id={`${name}-error`} role="alert" className="error">{t(error)}</small>
+            : hint && <small id={hint}>{t('Start with + and the country code, followed by the phone number.')}</small>}
+        </label>;
+      })}
       <label>{t("Requested role")}<select name="requestedRole">{appConfig.requestableRoles.map(role => <option key={role} value={role}>{t(role)}</option>)}</select></label>
       <fieldset className="wide"><legend>{t("Privacy notice")}</legend><p>{t(appConfig.notice)}</p><label className="check"><input type="checkbox" name="consent" required /> {t("I consent to use of these details for this access request.")}</label></fieldset>
       <button disabled={busy}>{t("Submit access request")}</button>
