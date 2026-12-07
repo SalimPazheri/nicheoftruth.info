@@ -12,6 +12,8 @@ export async function api<T>(area: 'auth' | 'uam' | 'site', route: string, body?
 
 const messages: Record<string, string> = {
   sign_in_failed: 'Sign-in failed. Check your credentials and verify your email before trying again.',
+  preview_sign_in_failed: 'Use an account created during this preview session. If the server restarted, request access again.',
+  preview_password_reset_unavailable: 'Password recovery is unavailable in the local signup preview.',
   sign_in_required: 'Please sign in to continue.',
   step_up_required: 'Verify your phone again to continue with administrative actions.',
   invalid_code: 'The code is incorrect or expired. Check it or request a new code.',

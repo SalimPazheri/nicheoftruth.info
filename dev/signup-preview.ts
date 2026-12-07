@@ -31,9 +31,9 @@ export function signupPreview() {
         return json({ ok: true, signupPreview: true });
       }
       case 'sign-in': {
-        const data = await input(request, z.strictObject(credentials));
+        const data = await input(request, z.strictObject({ email, password: z.string().min(1).max(128) }));
         const account = accounts.get(data.email);
-        if (!account || !timingSafeEqual(account.hash, scryptSync(data.password, account.salt, 32))) throw new HttpError(401, 'sign_in_failed');
+        if (!account || !timingSafeEqual(account.hash, scryptSync(data.password, account.salt, 32))) throw new HttpError(401, 'preview_sign_in_failed');
         if (account.session) sessions.delete(account.session);
         account.session = randomBytes(32).toString('base64url');
         sessions.set(account.session, data.email);
@@ -42,6 +42,9 @@ export function signupPreview() {
       case 'sign-out':
         sessions.delete(session(request));
         return json({ ok: true }, 200, cookie(''));
+      case 'forgot-password':
+      case 'reset-password':
+        throw new HttpError(501, 'preview_password_reset_unavailable');
       default:
         throw new HttpError(403, 'forbidden');
     }
@@ -51,6 +54,7 @@ export function signupPreview() {
     const route = action(request);
     guard(request, route === 'status' ? 'GET' : 'POST');
     const account = accounts.get(sessions.get(session(request)) ?? '');
+    if (route === 'status' && !account) return json({ authenticated: false, signupPreview: true });
     if (!account) throw new HttpError(401, 'sign_in_required');
     if (route === 'status') return json({ registered: account.registered, state: account.registered ? 'PENDING' : undefined,
       emailVerified: false, emailBound: false, mobileVerified: false, active: false, permissions: [], stepUp: false, signupPreview: true });

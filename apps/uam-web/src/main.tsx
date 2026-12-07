@@ -8,6 +8,7 @@ import { LocaleContext, locales, useLocale, type Locale } from './locale.ts';
 import './style.css';
 
 type Status = { registered: boolean; emailVerified: boolean; emailBound: boolean; mobileVerified: boolean; state?: State; role?: Role; active: boolean; permissions: string[]; stepUp: boolean; signupPreview?: boolean };
+type SignedOutPreview = { authenticated: false; signupPreview: true };
 type Mode = 'sign-in' | 'sign-up' | 'forgot-password' | 'reset-password';
 
 const params = new URLSearchParams(location.search);
@@ -21,7 +22,9 @@ if (resetToken || invitationFromLink) {
 function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
   const { locale, t } = useLocale();
   const [status, setStatus] = useState<Status | null>();
+  const [isSignupPreview, setIsSignupPreview] = useState(false);
   const [mode, setMode] = useState<Mode>(resetToken ? 'reset-password' : invitationFromLink ? 'sign-up' : 'sign-in');
+  const authMode = isSignupPreview && (mode === 'forgot-password' || mode === 'reset-password') ? 'sign-in' : mode;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -30,7 +33,11 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
   const [view, setView] = useState(params.get('view') === 'site' ? 'site' : 'people');
 
   async function refresh() {
-    try { setStatus(await api<Status>('uam', 'status')); }
+    try {
+      const result = await api<Status | SignedOutPreview>('uam', 'status');
+      setIsSignupPreview(result.signupPreview === true);
+      setStatus('authenticated' in result ? null : result);
+    }
     catch (fault) {
       if (fault instanceof Error && fault.message === 'sign_in_required') setStatus(null);
       else throw fault;
@@ -62,23 +69,23 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
   async function credentials(data: FormData) {
     const email = data.get('email')?.toString().trim();
     const password = data.get('password');
-    if (mode !== 'reset-password' && !emailSchema.safeParse(email).success) { setError('Enter a valid email address.'); return; }
-    if ((mode === 'sign-up' || mode === 'reset-password') && password !== data.get('confirm')) {
+    if (authMode !== 'reset-password' && !emailSchema.safeParse(email).success) { setError('Enter a valid email address.'); return; }
+    if ((authMode === 'sign-up' || authMode === 'reset-password') && password !== data.get('confirm')) {
       setError('The passwords must match.'); return;
     }
-    if (mode === 'sign-up') {
-      const result = await api<{ signupPreview?: boolean }>('auth', mode, { email, password, name: data.get('name') });
+    if (authMode === 'sign-up') {
+      const result = await api<{ signupPreview?: boolean }>('auth', authMode, { email, password, name: data.get('name') });
       setNotice(result.signupPreview ? 'Local test account created. Sign in to continue.' : 'Account created. Verify your email with a link or code before continuing.');
       setMode('sign-in');
-    } else if (mode === 'forgot-password') {
-      await api('auth', mode, { email });
+    } else if (authMode === 'forgot-password') {
+      await api('auth', authMode, { email });
       setNotice('If this address has an account, a reset link will arrive shortly.');
-    } else if (mode === 'reset-password') {
-      await api('auth', mode, { token: resetToken, newPassword: password });
+    } else if (authMode === 'reset-password') {
+      await api('auth', authMode, { token: resetToken, newPassword: password });
       setMode('sign-in'); setNotice('Your password has been reset. Sign in with your new password.');
       await refresh();
     } else {
-      await api('auth', mode, { email, password });
+      await api('auth', authMode, { email, password });
       await refresh();
     }
   }
@@ -113,26 +120,27 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
   let content: ReactNode;
   const privileged = status?.role === 'ADMIN' || status?.role === 'SUPER_ADMIN';
   const canViewSite = privileged || status?.permissions.some(permission => ['feedback.read','guides.read','guides.manage'].includes(permission));
-  if (status === undefined && mode !== 'reset-password') content = <p role="status">{t("Checking your session…")}</p>;
-  else if (!status || mode === 'reset-password') {
+  if (status === undefined) content = <p role="status">{t("Checking your session…")}</p>;
+  else if (!status || authMode === 'reset-password') {
     const title: Record<Mode, string> = { 'sign-in': 'Sign in', 'sign-up': 'Request access', 'forgot-password': 'Forgot password', 'reset-password': 'Choose a new password' };
     content = <>
-      <h1>{t(title[mode])}</h1>
-      <form className="fields" onSubmit={handle(credentials)} key={mode}>
-        {mode === 'sign-up' && <label>{t("Full name")}<input name="name" autoComplete="name" maxLength={160} required /></label>}
-        {mode !== 'reset-password' && <label>{t("Email address")}<input name="email" type="email" autoComplete="email" required /></label>}
-        {mode !== 'forgot-password' && <label>{t("Password")}<input name="password" type="password" minLength={mode === 'sign-in' ? 1 : 12} maxLength={128} autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'} required /></label>}
-        {(mode === 'sign-up' || mode === 'reset-password') && <label>{t("Confirm password")}<input name="confirm" type="password" autoComplete="new-password" required /></label>}
-        <button disabled={busy} type="submit">{t(mode === 'forgot-password' ? 'Send reset link' : title[mode])}</button>
+      <h1>{t(title[authMode])}</h1>
+      {isSignupPreview && <p>{t('This preview uses temporary test accounts. Password recovery requires the full app.')}</p>}
+      <form className="fields" onSubmit={handle(credentials)} key={authMode}>
+        {authMode === 'sign-up' && <label>{t("Full name")}<input name="name" autoComplete="name" maxLength={160} required /></label>}
+        {authMode !== 'reset-password' && <label>{t("Email address")}<input name="email" type="email" autoComplete="email" required /></label>}
+        {authMode !== 'forgot-password' && <label>{t("Password")}<input name="password" type="password" minLength={authMode === 'sign-in' ? 1 : 12} maxLength={128} autoComplete={authMode === 'sign-in' ? 'current-password' : 'new-password'} required /></label>}
+        {(authMode === 'sign-up' || authMode === 'reset-password') && <label>{t("Confirm password")}<input name="confirm" type="password" autoComplete="new-password" required /></label>}
+        <button disabled={busy} type="submit">{t(authMode === 'forgot-password' ? 'Send reset link' : title[authMode])}</button>
       </form>
       <div className="actions">
-        {mode !== 'sign-in' && <button className="subtle" onClick={() => { setMode('sign-in'); setError(''); }}>{t("Back to sign in")}</button>}
-        {mode === 'sign-in' && <><button className="subtle" onClick={() => setMode('sign-up')}>{t("Request access")}</button><button className="subtle" onClick={() => setMode('forgot-password')}>{t("Forgot password")}</button></>}
+        {authMode !== 'sign-in' && <button className="subtle" onClick={() => { setMode('sign-in'); setError(''); }}>{t("Back to sign in")}</button>}
+        {authMode === 'sign-in' && <><button className="subtle" onClick={() => setMode('sign-up')}>{t("Request access")}</button>{!isSignupPreview && <button className="subtle" onClick={() => setMode('forgot-password')}>{t("Forgot password")}</button>}</>}
       </div>
-      {mode === 'sign-in' && <details><summary>{t("Resend verification email")}</summary><form className="fields" onSubmit={handle(async data => {
+      {authMode === 'sign-in' && !isSignupPreview && <details><summary>{t("Resend verification email")}</summary><form className="fields" onSubmit={handle(async data => {
         await api('auth', 'resend-email', { email: data.get('email') }); setNotice('If this address is eligible, a verification email will arrive shortly.');
       })}><label>{t("Email address")}<input name="email" type="email" autoComplete="email" required /></label><button disabled={busy}>{t("Send verification email")}</button></form></details>}
-      {mode === 'sign-in' && <details><summary>{t('Verify with an email code')}</summary>{emailCodeForm}</details>}
+      {authMode === 'sign-in' && !isSignupPreview && <details><summary>{t('Verify with an email code')}</summary>{emailCodeForm}</details>}
     </>;
   } else if (!status.signupPreview && (!status.emailVerified || (status.registered && !status.emailBound))) {
     content = <><h1>{t("Verify your email address")}</h1><p>{t("Your verified email must match your access request. Check your inbox or contact an administrator if your address has changed.")}</p>
