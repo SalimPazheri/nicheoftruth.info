@@ -7,7 +7,7 @@ import { Admin } from './admin.tsx';
 import { LocaleContext, locales, useLocale, type Locale } from './locale.ts';
 import './style.css';
 
-type Status = { registered: boolean; emailVerified: boolean; emailBound: boolean; mobileVerified: boolean; state?: State; role?: Role; active: boolean; permissions: string[]; stepUp: boolean };
+type Status = { registered: boolean; emailVerified: boolean; emailBound: boolean; mobileVerified: boolean; state?: State; role?: Role; active: boolean; permissions: string[]; stepUp: boolean; signupPreview?: boolean };
 type Mode = 'sign-in' | 'sign-up' | 'forgot-password' | 'reset-password';
 
 const params = new URLSearchParams(location.search);
@@ -67,8 +67,8 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       setError('The passwords must match.'); return;
     }
     if (mode === 'sign-up') {
-      await api('auth', mode, { email, password, name: data.get('name') });
-      setNotice('Account created. Verify your email with a link or code before continuing.');
+      const result = await api<{ signupPreview?: boolean }>('auth', mode, { email, password, name: data.get('name') });
+      setNotice(result.signupPreview ? 'Local test account created. Sign in to continue.' : 'Account created. Verify your email with a link or code before continuing.');
       setMode('sign-in');
     } else if (mode === 'forgot-password') {
       await api('auth', mode, { email });
@@ -134,7 +134,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       })}><label>{t("Email address")}<input name="email" type="email" autoComplete="email" required /></label><button disabled={busy}>{t("Send verification email")}</button></form></details>}
       {mode === 'sign-in' && <details><summary>{t('Verify with an email code')}</summary>{emailCodeForm}</details>}
     </>;
-  } else if (!status.emailVerified || (status.registered && !status.emailBound)) {
+  } else if (!status.signupPreview && (!status.emailVerified || (status.registered && !status.emailBound))) {
     content = <><h1>{t("Verify your email address")}</h1><p>{t("Your verified email must match your access request. Check your inbox or contact an administrator if your address has changed.")}</p>
       {!status.emailVerified && emailCodeForm}
       <button className="subtle" onClick={() => void run(refresh)} disabled={busy}>{t("Check status")}</button></>;
@@ -182,7 +182,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       <fieldset className="wide"><legend>{t("Privacy notice")}</legend><p>{t(appConfig.notice)}</p><label className="check"><input type="checkbox" name="consent" required /> {t("I consent to use of these details for this access request.")}</label></fieldset>
       <button disabled={busy}>{t("Submit access request")}</button>
     </form></>;
-  } else if ((status.state === 'PENDING' && !status.mobileVerified) || (status.active && privileged && !status.stepUp)) {
+  } else if ((!status.signupPreview && status.state === 'PENDING' && !status.mobileVerified) || (status.active && privileged && !status.stepUp)) {
     const purpose = status.active ? 'stepup' : 'mobile';
     content = <>
       <h1>{t(purpose === 'mobile' ? 'Verify your mobile number' : 'Verify administrative access')}</h1>
@@ -197,7 +197,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     </>;
   } else if (!status.active) {
     const state = status.state === 'PENDING' ? 'Pending approval' : status.state === 'REJECTED' ? 'Request declined' : status.state === 'SUSPENDED' ? 'Account suspended' : 'Account deactivated';
-    content = <><h1>{t(state)}</h1><p>{t(status.state === 'PENDING' ? 'Your email and mobile are verified. A reviewer will decide your access request.' : 'Contact an administrator for help with your access.')}</p><button disabled={busy} onClick={() => void run(refresh)}>{t("Check status")}</button></>;
+    content = <><h1>{t(state)}</h1><p>{t(status.signupPreview ? 'Local signup test complete. This test account has no application access.' : status.state === 'PENDING' ? 'Your email and mobile are verified. A reviewer will decide your access request.' : 'Contact an administrator for help with your access.')}</p><button disabled={busy} onClick={() => void run(refresh)}>{t("Check status")}</button></>;
   } else {
     content = <>
       <h1>{t(privileged ? 'Administration' : 'Access approved')}</h1>

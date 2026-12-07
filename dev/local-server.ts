@@ -52,15 +52,19 @@ async function writeAsset(request: IncomingMessage, response: ServerResponse, di
   stream.pipe(response);
 }
 
-async function serve(service: Service) {
-  const location = services[service];
+async function serve(service: Service, preview: boolean) {
+  if (preview && service !== 'access') throw new Error('Signup preview serves only UAM.');
+  const signup = preview ? await import('./signup-preview.ts') : undefined;
+  const location = { ...services[service], port: signup?.signupPreviewPort ?? services[service].port };
   const origin = `http://localhost:${location.port}`;
   const directory = resolve(root, location.directory);
   const envFile = resolve(root, `.env.${service}.local`);
-  if (existsSync(envFile)) process.loadEnvFile(envFile);
+  if (!preview && existsSync(envFile)) process.loadEnvFile(envFile);
   process.env.UAM_APP_ORIGIN = origin;
 
-  const routes: Record<string, Partial<Record<'GET' | 'POST', Handler>>> = service === 'website'
+  const routes: Record<string, Partial<Record<'GET' | 'POST', Handler>>> = signup
+    ? signup.signupPreview()
+    : service === 'website'
     ? { public: await import('../api/public/[action].ts') }
     : {
       auth: await import('../apps/uam-web/api/auth/[action].ts'),
@@ -106,9 +110,10 @@ async function serve(service: Service) {
 }
 
 const selected = process.argv[2];
-if (process.env.VERCEL) throw new Error('The local server is available only outside Vercel.');
+const preview = process.argv.includes('--signup-preview');
+if (process.env.VERCEL || process.env.VERCEL_ENV) throw new Error('The local server is available only outside Vercel.');
 if (selected === 'access' || selected === 'website') {
-  await serve(selected);
+  await serve(selected, preview);
 } else if (selected === undefined) {
   const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^(?:DATABASE_URL$|UAM_|NEON_|SMS_|EMAIL_|RATE_LIMIT_HMAC_KEY$|INVITE_TOKEN_HMAC_KEY$|VERCEL)/i.test(key)));

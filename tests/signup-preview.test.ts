@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { signupPreview, signupPreviewPort } from '../dev/signup-preview.ts';
+
+test('localhost signup reaches pending with neither verification nor protected access', async () => {
+  const origin = `http://localhost:${signupPreviewPort}`;
+  process.env.UAM_APP_ORIGIN = origin;
+  const { auth, uam } = signupPreview();
+  const post = (route: string, body: unknown, cookie = '') => new Request(origin + route, {
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body),
+  });
+  const credentials = { email: 'fixture@example.invalid', password: 'test-only-passphrase' };
+  assert.equal((await auth.POST(post('/api/auth/sign-up', { ...credentials, name: 'Fixture' }))).status, 200);
+  const signedIn = await auth.POST(post('/api/auth/sign-in', credentials));
+  assert.equal(signedIn.status, 200);
+  const cookie = signedIn.headers.getSetCookie()[0].split(';')[0];
+  const registration = { requestedRole: 'VOLUNTEER', consent: true, noticeVersion: 'draft-v1', fields: {
+    fullName: 'Fixture', fatherName: 'Fixture', age: 25, sex: 'Fixture', mobile: '+12025550123',
+    location: 'Fixture', address: 'Fixture', district: 'Kozhikode', state: 'Fixture', country: 'Fixture',
+  } };
+  assert.equal((await uam.POST(post('/api/uam/register', { ...registration, requestedRole: 'ADMIN' }, cookie))).status, 400);
+  assert.equal((await uam.POST(post('/api/uam/register', registration, cookie))).status, 200);
+  const request = new Request(origin + '/api/uam/status', { headers: { Cookie: cookie } });
+  const status = await (await uam.GET(request)).json();
+  assert.equal(status.state, 'PENDING');
+  assert.equal(status.emailVerified, false);
+  assert.equal(status.mobileVerified, false);
+  assert.equal(status.active, false);
+  assert.equal((await uam.POST(post('/api/uam/approve', {}, cookie))).status, 403);
+  assert.equal((await signupPreview().uam.GET(request)).status, 401);
+  process.env.UAM_APP_ORIGIN = 'https://access.example.test';
+  assert.throws(signupPreview, /local UAM server/);
+});

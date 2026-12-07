@@ -14,6 +14,8 @@ The access build is `apps/uam-web/dist`. The website build is `dist/website`. Th
 
 ## Test together on localhost
 
+For a signup test without email or SMS, run `npm.cmd run dev:local:signup` in Windows PowerShell and open `http://localhost:5273`. Use synthetic details and create a fresh test account. The flow stops at **Pending approval**, with no access to protected features. The localhost server keeps the test account in memory and discards it on restart. This mode uses no Neon database or delivery provider.
+
 Run `npm run dev:local` from the repository root. It builds both apps and starts the website at `http://localhost:4173` and UAM at `http://localhost:5173`, with the same API handlers as Vercel. Use `localhost` in the browser and press Ctrl+C to stop both. Restart after code or configuration changes.
 
 The pages and navigation work before provider setup. For API testing, create two ignored files in this clone using the variable names in `.env.example`:

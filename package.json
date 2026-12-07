@@ -8,6 +8,7 @@
     "check": "tsc --noEmit && node --check script.js",
     "test": "node --test tests/*.test.ts",
     "dev:local": "npm run build && npm run build:public -- --local && node dev/local-server.ts",
+    "dev:local:signup": "npm run build && node dev/local-server.ts access --signup-preview",
     "build:public": "node integrations/niche-of-truth/build-public.mjs"
   },
   "dependencies": {
