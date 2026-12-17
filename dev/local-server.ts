@@ -16,7 +16,7 @@ type Handler = (request: Request) => Promise<Response>;
 
 const media: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4',
+  '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4',
 };
 
 async function writeAsset(request: IncomingMessage, response: ServerResponse, directory: string, pathname: string) {
@@ -61,6 +61,7 @@ async function serve(service: Service, preview: boolean) {
   const envFile = resolve(root, `.env.${service}.local`);
   if (!preview && existsSync(envFile)) process.loadEnvFile(envFile);
   process.env.UAM_APP_ORIGIN = origin;
+  process.env.UAM_LOCAL_OTP_MODE = service === 'access' && !preview ? '1' : '0';
 
   const routes: Record<string, Partial<Record<'GET' | 'POST', Handler>>> = signup
     ? signup.signupPreview()

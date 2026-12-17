@@ -1,4 +1,4 @@
-:root { color: #183332; background: #edf1eb; font: 16px/1.5 system-ui, sans-serif; }
+﻿:root { color: #183332; background: #edf1eb; font: 16px/1.5 system-ui, sans-serif; }
 * { box-sizing: border-box; }
 body { margin: 0; }
 header { background: #143e3b; color: #fff; padding: 1rem max(4vw, 1rem); display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
@@ -33,3 +33,243 @@ summary { cursor: pointer; }
 .rows p { margin-block: .2rem; overflow-wrap: anywhere; }
 .muted { color: #4c6460; }
 @media (max-width: 38rem) { .grid { grid-template-columns: 1fr; } }
+/* NQT PWA safe areas */
+@media (display-mode: standalone) {
+  body { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+}
+
+
+/* NQT IPHONE PWA V1.1 */
+
+body:has(.panel:not(.large)):not(:has(.large)) {
+    background: #e3e9e5;
+    min-height: 100dvh;
+}
+
+body:has(.panel:not(.large)):not(:has(.large)) #root {
+    position: relative;
+    width: 400px;
+    max-width: calc(100% - 24px);
+    min-height: 780px;
+    margin: 24px auto;
+    border: 9px solid #172321;
+    border-radius: 44px;
+    overflow: hidden;
+    background: #ffffff;
+    box-shadow: 0 20px 60px #00000030;
+    padding-bottom: 40px;
+}
+
+body:has(.panel:not(.large)):not(:has(.large)) #root::before {
+    content: "";
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 100px;
+    height: 25px;
+    border-radius: 20px;
+    background: #172321;
+    z-index: 10;
+    pointer-events: none;
+}
+
+body:has(.panel:not(.large)):not(:has(.large)) header {
+    width: 100%;
+    padding: 55px 24px 25px;
+    flex-direction: column;
+    text-align: center;
+    gap: 16px;
+}
+
+body:has(.panel:not(.large)):not(:has(.large)) header span {
+    font-size: 20px;
+    line-height: 1.3;
+}
+
+body:has(.panel:not(.large)):not(:has(.large)) .header-actions {
+    justify-content: center;
+}
+
+.panel:not(.large) {
+    width: 100%;
+    margin: 0;
+    padding: 30px 24px;
+    border: 0;
+    border-radius: 0;
+    background: white;
+}
+
+.panel:not(.large) h1 {
+    font-size: 28px;
+    line-height: 1.2;
+}
+
+.panel:not(.large) input:not([type=checkbox]),
+.panel:not(.large) select,
+.panel:not(.large) textarea {
+    min-height: 48px;
+    border-radius: 12px;
+    padding: 12px;
+    font-size: 16px;
+}
+
+.panel:not(.large) button {
+    width: 100%;
+    min-height: 48px;
+    border-radius: 12px;
+    font-weight: 600;
+}
+
+.panel:not(.large) .actions,
+.panel:not(.large) .grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+}
+
+body:has(.panel:not(.large)):not(:has(.large)) #root::after {
+    content: "";
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 110px;
+    height: 5px;
+    border-radius: 5px;
+    background: #172321;
+    pointer-events: none;
+}
+
+@media (max-width: 480px), (display-mode: standalone) {
+    body:has(.panel:not(.large)):not(:has(.large)) #root {
+        width: 100%;
+        max-width: none;
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+        min-height: 100dvh;
+        box-shadow: none;
+    }
+
+    body:has(.panel:not(.large)):not(:has(.large)) #root::before,
+    body:has(.panel:not(.large)):not(:has(.large)) #root::after {
+        display: none;
+    }
+
+    body:has(.panel:not(.large)):not(:has(.large)) header {
+        padding-top: 24px;
+    }
+}
+
+/* END NQT IPHONE PWA V1.1 */
+
+
+/* NQT Dashboard V1.3 */
+.nqt-dashboard { min-width: 0; }
+.nqt-nav { display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:1.4rem; }
+.nqt-welcome { background:#143e3b; color:white; padding:clamp(1rem,4vw,2rem); border-radius:1rem; }
+.nqt-welcome h1 { margin:.35rem 0; }
+.nqt-welcome p { margin:0; color:#d4e8df; }
+.nqt-stats,.nqt-modules { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem; margin-block:1rem; }
+.nqt-stat,.nqt-module { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; text-align:start; gap:.4rem; width:100%; min-height:100px; background:#f5f9f6; color:#143e3b; border:1px solid #cbdcd3; border-radius:.8rem; padding:1rem; overflow-wrap:anywhere; }
+.nqt-stat strong { font-size:2rem; line-height:1.1; }
+.nqt-module span { font-size:1.5rem; }
+.nqt-future { color:#53665f; background:#f5f6f4; }
+.nqt-future small { font-size:.8rem; }
+@media(min-width:850px) { .nqt-modules { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@media(max-width:480px) { header { flex-wrap:wrap; } .panel.large { width:100%; margin:0; border:0; border-radius:0; padding:1rem; } .nqt-nav button { font-size:.85rem; } .nqt-module { padding:.75rem; } }
+
+/* NQT V1.4 compact interface */
+.nqt-join {gap:.55rem!important;margin-block:.5rem;}
+.panel:not(.large) .nqt-join {grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem;}
+.nqt-join label {font-size:.84rem;gap:.2rem;min-width:0;}
+.nqt-join .nqt-identity {margin:0;font-size:.85rem;overflow-wrap:anywhere;}
+.nqt-phone {display:grid;grid-template-columns:88px minmax(0,1fr);gap:.4rem;}
+.nqt-join fieldset {padding:.4rem .6rem;margin:0;}
+.nqt-join details {margin:.2rem 0;font-size:.85rem;}
+.panel:not(.large):has(.nqt-join) {padding:16px;}
+body:has(.nqt-join) header {padding:34px 12px 12px;gap:.5rem;}
+.nqt-filters {display:grid;grid-template-columns:2fr 1fr 1fr;gap:.5rem;margin:.7rem 0;}
+.nqt-people article {padding:.8rem;border:1px solid #d4dfd7;border-radius:.6rem;margin:.6rem 0;}
+.nqt-review {margin:.7rem 0;border:1px solid #d4dfd7;border-radius:.6rem;padding:1rem;}
+.nqt-review-heading {border-bottom:1px solid #d4dfd7;padding-bottom:.5rem;}
+.nqt-review-heading h3,.nqt-review-heading p {margin:.3rem 0;}
+.nqt-review-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem 1rem;}
+.nqt-review-grid div {border-bottom:1px solid #e4ebe6;padding:.3rem 0;min-width:0;}
+.nqt-review-grid dt {font-size:.8rem;color:#4c6460;}
+.nqt-review-grid dd {margin:0;font-weight:600;overflow-wrap:anywhere;}
+@media(max-width:480px){.nqt-filters{grid-template-columns:1fr 1fr}.nqt-filters input{grid-column:1/-1}.nqt-welcome{padding:.85rem}.nqt-welcome h1{font-size:1.6rem}.nqt-stat,.nqt-module{min-height:70px;padding:.65rem}.nqt-nav{gap:.35rem;margin-bottom:.7rem}}
+@media print { @page {size:A4;margin:15mm} body:has(.nqt-review) * {visibility:hidden} body:has(.nqt-review) .nqt-review,body:has(.nqt-review) .nqt-review * {visibility:visible} body:has(.nqt-review) .nqt-review {position:absolute;inset:0;margin:0;border:0;background:white;color:#142b28} body:has(.nqt-review) .nqt-print {display:none} }
+
+/* NQT V1.5 compact permissions and authentication */
+.nqt-permission-group{border:1px solid #d4dfd7;border-radius:.5rem;margin:.45rem 0;overflow:hidden}
+.nqt-group-toggle{display:flex;align-items:center;justify-content:space-between;gap:.5rem;width:100%;text-align:start;border:0;padding:.75rem}
+.nqt-group-toggle small{font-weight:400;white-space:nowrap}
+.nqt-permission-items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.15rem .8rem;padding:.5rem .75rem}
+.nqt-permission-items label{min-height:44px;align-items:center;font-weight:400}
+.nqt-permission-items input{width:18px;height:18px;flex-shrink:0}
+.nqt-password{display:flex;gap:.35rem;align-items:stretch}.nqt-password input{min-width:0}.nqt-password button{flex-shrink:0}
+body:has(.panel:not(.large)):not(:has(.large)) header{padding:42px 14px 12px;gap:.5rem}
+body:has(.panel:not(.large)):not(:has(.large)) header span{font-size:16px}
+.panel:not(.large){padding:18px 16px}.panel:not(.large) h1{font-size:23px;margin-bottom:.65rem}.panel:not(.large) .fields{gap:.55rem;margin-block:.65rem}
+@media(max-width:480px){.nqt-permission-items{grid-template-columns:1fr}.nqt-group-toggle{font-size:.88rem}body:has(.panel:not(.large)):not(:has(.large)) header{padding:12px;gap:.4rem}}
+@media(display-mode:standalone){body:has(.panel:not(.large)):not(:has(.large)) header{padding:12px;gap:.4rem}}
+
+/* NQT V1.6.1 compact Quran pilot */
+.nqt-quran{max-width:42rem;margin:auto}.nqt-quran h1{font-size:1.55rem;margin-bottom:.6rem}.nqt-quran-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem}.nqt-quran-form label{min-width:0;font-size:.85rem;gap:.25rem}.nqt-quran-form input,.nqt-quran-form select{min-width:0;min-height:42px}.nqt-quran-form input[type=checkbox]{min-height:0;width:18px;height:18px;flex-shrink:0}.nqt-quran-form button{width:100%;min-height:44px}.nqt-quran-result{padding:.8rem;border:1px solid #b9d5c5;border-radius:.6rem;background:#f1f8f3}.nqt-quran-search{display:flex;gap:.5rem;align-items:end;margin:.6rem 0}.nqt-quran-search label{flex:1;min-width:0}.nqt-quran-row{padding:.6rem 0}.nqt-quran-row p{font-size:.9rem}
+@media(max-width:350px){.nqt-quran-form{grid-template-columns:1fr}}
+
+/* NQT V1.6.2 regular stockist operations */
+.nqt-operation-nav{display:flex;flex-wrap:wrap;gap:.35rem;margin:.5rem 0 1rem}
+.nqt-operation-nav button{font-size:.86rem;padding:.4rem .55rem;min-height:40px}
+.nqt-operations .nqt-quran-form{margin-top:.75rem}
+.nqt-operations select{max-width:100%;min-width:0}
+.nqt-operations .nqt-quran-result p{margin:.25rem 0}
+/* NQT V1.6.3 grouped navigation */
+.nqt-compact-nav{display:flex;align-items:center;gap:.5rem;margin:0 0 1rem;flex-wrap:wrap}
+.nqt-compact-nav button{min-height:44px;padding:.45rem .8rem;font-size:.9rem}
+.nqt-compact-nav button:last-child{margin-inline-start:auto}
+.nqt-module-menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.5rem;margin-bottom:1rem;padding:.65rem;background:#f2f7f4;border:1px solid #cbdcd3;border-radius:.6rem}
+.nqt-module-menu button{min-height:44px;text-align:start;font-size:.9rem}
+.nqt-grouped .nqt-module{min-height:84px;padding:.75rem;gap:.25rem}
+.nqt-grouped .nqt-welcome{padding:1rem}
+.nqt-grouped .nqt-welcome h1{font-size:1.65rem;margin:.2rem 0}
+.nqt-pending-note{font-size:.85rem;color:#52665d;padding:.5rem 0}
+@media(max-width:480px){.nqt-grouped .nqt-modules{gap:.5rem;margin-block:.6rem}.nqt-grouped .nqt-module{min-height:76px;padding:.6rem}.nqt-grouped h1{font-size:1.5rem}.nqt-grouped h2{font-size:1.1rem}.nqt-compact-nav{margin-bottom:.6rem}.nqt-grouped .nqt-module strong{font-size:.9rem}}
+
+/* V1.6.5 compact inventory and distribution choice */
+.nqt-stock-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem}.nqt-stock-stats .nqt-stat{min-width:0;padding:.5rem;font-size:.78rem}.nqt-stock-stats .nqt-stat strong{font-size:1.35rem}.nqt-distribution-choice{display:flex;gap:.45rem;max-width:42rem;margin:.5rem auto 1rem}.nqt-distribution-choice button{flex:1;min-width:0;font-size:.85rem;padding:.55rem}
+
+/* V1.7.1 â€” Executive sunrise theme. Presentation only. */
+:root{--ink:#163a41;--muted:#59676c;--paper:#f9f6f0;--line:#d9d5cb;--gold:#b68125;--primary:#124f59;color:var(--ink);background:var(--paper);font:15px/1.45 "Aptos","Segoe UI",system-ui,-apple-system,BlinkMacSystemFont,sans-serif;}
+body{background:var(--paper);min-height:100dvh} #root{min-width:0}
+body:has(.panel:not(.large)):not(:has(.large)){background:var(--paper)}
+body:has(.panel:not(.large)):not(:has(.large)) #root{width:min(100%,440px);max-width:100%;min-height:100dvh;margin:0 auto;border:0;border-radius:0;box-shadow:0 0 45px #2537460d;background:#fffdf9;padding:0;overflow:visible}
+body:has(.panel:not(.large)):not(:has(.large)) #root::before,body:has(.panel:not(.large)):not(:has(.large)) #root::after{display:none}
+header.nqt-brand-header,body:has(.panel:not(.large)):not(:has(.large)) header.nqt-brand-header,body:has(.nqt-join) header.nqt-brand-header{position:relative;display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:13px max(3vw,16px);color:var(--ink);background:radial-gradient(ellipse at 75% 0%,#fff9dc 0%,#fff4d5a0 14%,transparent 42%),linear-gradient(100deg,#fffdf4b8,#ffffff36),url('/nqt-sky.webp') center 37%/cover;border-bottom:2px solid #cba451;border-radius:0 0 22px 22px;text-align:start;min-height:82px;}
+.nqt-brand{display:flex;align-items:center;gap:10px;min-width:0;position:relative;z-index:1}.nqt-brand-logo{width:48px;height:52px;object-fit:contain;flex:none;filter:drop-shadow(0 2px 4px #59482330)}.nqt-brand-copy{display:grid;gap:1px;min-width:0}.nqt-brand-header .nqt-brand-name,body:has(.panel:not(.large)):not(:has(.large)) header .nqt-brand-name{font:700 25px/1.05 Georgia,"Times New Roman",serif;letter-spacing:-.035em;color:#153b43}.nqt-brand-header .nqt-brand-tagline,body:has(.panel:not(.large)):not(:has(.large)) header .nqt-brand-tagline{font:italic 14px/1.25 Georgia,serif;color:#795110;letter-spacing:.025em}.nqt-header-book{width:100px;height:76px;object-fit:contain;filter:drop-shadow(0 7px 5px #182b3b40);margin-inline-start:auto}.header-actions{gap:8px;align-items:center}.header-actions label{font-size:11px;gap:2px}.header-actions select{min-width:100px;width:auto}.nqt-brand-header .header-actions button{width:auto;align-self:end}.nqt-brand-public .nqt-header-book{width:86px;height:65px}.nqt-brand-public .header-actions{width:100%;justify-content:flex-end!important}.nqt-brand-public .header-actions label{display:flex;align-items:center;gap:6px}.nqt-brand-public .header-actions select{min-height:34px;font-size:13px;padding:4px 8px}
+.panel,.panel.large{margin:20px auto;width:min(calc(100% - 32px),1060px);padding:22px;border:1px solid #e7e0d4;border-radius:16px;background:#fffdf9;box-shadow:0 8px 26px #243b4610}.panel:not(.large),.panel:not(.large):has(.nqt-join){width:100%;margin:0;padding:20px 20px 28px;background:#fffdf9;border:0;border-radius:0;box-shadow:none}
+h1,.panel:not(.large) h1,.nqt-quran h1,.nqt-grouped h1{font-size:clamp(21px,3vw,29px);line-height:1.17;letter-spacing:-.035em;margin:0 0 10px;font-weight:700}h2,.nqt-grouped h2{font-size:18px;letter-spacing:-.02em;margin:18px 0 8px}h3{font-size:16px}p{margin:.45rem 0;color:inherit}small,.muted{color:var(--muted)}.fields,.panel:not(.large) .fields{gap:9px;margin:12px 0}.fields label,.nqt-quran-form label,label{font-size:13px;font-weight:600;gap:4px;min-width:0}
+input:not([type=checkbox]),select,textarea,.panel:not(.large) input:not([type=checkbox]),.panel:not(.large) select,.panel:not(.large) textarea,.nqt-quran-form input:not([type=checkbox]),.nqt-quran-form select{min-height:40px;padding:8px 10px;border:1px solid #c9c9c1;border-radius:8px;background:#fff;color:#203941;font-size:15px;box-shadow:0 1px 2px #1b334508;min-width:0}textarea{min-height:68px}input::placeholder{color:#69777c}input[type=checkbox]{accent-color:#a8751e;width:18px;height:18px;flex:none;margin:0 6px 0 0}.check{align-items:flex-start;line-height:1.4;min-height:28px;gap:5px;padding-block:3px}.check input{margin-top:2px}button,.panel:not(.large) button{background:var(--primary);border:1px solid var(--primary);color:white;padding:9px 13px;border-radius:9px;min-height:44px;font-size:14px;font-weight:600;box-shadow:0 2px 4px #12383c12}button.subtle{background:#fffcf5;border-color:#d1c8b5;color:#21454b}button[aria-pressed=true]{background:var(--primary);color:white}button:disabled{opacity:.58;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #a8751e;outline-offset:2px}.nqt-password button,.panel:not(.large) .nqt-password button{width:auto;min-width:57px;flex:none}.nqt-phone{grid-template-columns:76px minmax(0,1fr);gap:7px}.nqt-quran{max-width:560px}.nqt-quran-form{gap:9px;grid-template-columns:repeat(2,minmax(0,1fr))}.panel:not(.large) .nqt-quran-form{grid-template-columns:repeat(2,minmax(0,1fr))}.nqt-quran-form .wide{grid-column:1/-1}.nqt-quran-form button{width:100%;margin-top:3px}.nqt-quran-form .check{font-size:12px}.panel:not(.large) .actions{gap:7px;margin:12px 0}.panel:not(.large) .actions button{min-height:44px}.nqt-quran-result{background:#f1f7ef;border-color:#bed0bc}.error{color:#9b2525}.nqt-compact-nav{margin:0 0 12px;gap:6px}.nqt-compact-nav button{font-size:13px;min-height:44px}.nqt-module-menu{background:#faf6ee;border-color:var(--line)}
+.nqt-grouped .nqt-welcome{position:relative;overflow:hidden;isolation:isolate;min-height:125px;padding:20px 140px 20px 18px;background:radial-gradient(ellipse at 80% 0%,#fff8d8aa,transparent 48%),linear-gradient(95deg,#173d52ed 8%,#244d60c9 54%,#3b677244 100%),url('/nqt-sky.webp') center/cover;border-radius:14px;border-bottom:3px solid #d7ab55;color:#fff}.nqt-welcome::after{content:"";position:absolute;z-index:-1;inset:auto 8px 9px auto;width:128px;height:95px;background:url('/nqt-quran.png') center/contain no-repeat;filter:drop-shadow(0 5px 4px #15263566)}.nqt-grouped .nqt-welcome h1{font-size:clamp(22px,3vw,30px);margin:4px 0;color:white}.nqt-welcome p{color:#f9e8bd;font-size:12px;letter-spacing:.045em}.nqt-welcome>span{font-size:13px;color:#f3f5fa}.nqt-stats,.nqt-modules{gap:9px;margin:10px 0}.nqt-stat,.nqt-grouped .nqt-module{background:#fffcf6;border:1px solid #e0d9cd;border-radius:12px;box-shadow:0 3px 9px #2d3a4710;color:var(--ink);min-height:82px;padding:12px;gap:5px}.nqt-stat strong{font-size:25px}.nqt-grouped .nqt-module{position:relative;text-align:start;align-items:flex-start;padding-inline-end:24px;min-height:88px}.nqt-module .nqt-module-icon{display:grid;place-items:center;width:30px;height:30px;background:#f4e8cb;color:#805a16;border-radius:9px;font-size:18px;line-height:1}.nqt-module .nqt-module-chevron{position:absolute;inset-inline-end:10px;top:50%;transform:translateY(-50%);color:#7c704f;font-size:21px}.nqt-grouped .nqt-module strong{font-size:14px;line-height:1.2}.nqt-module:hover{border-color:#b99957;background:#fff9ec}.nqt-stock-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.nqt-stock-stats .nqt-stat{padding:9px;min-height:74px}.nqt-stock-stats .nqt-stat strong{font-size:23px}.rows>article{border-color:#e0d9cd;padding-block:9px}.nqt-filters{gap:7px}a{color:#175a70;text-underline-offset:2px}.nqt-review,.nqt-people article,.nqt-permission-group{border-color:#ded7cb;background:#fffdf9}.nqt-join fieldset{border-color:#ded7cb}.nqt-distribution-choice button{min-height:44px}.nqt-pending-note{color:var(--muted)}
+@media(max-width:600px){.panel.large{width:100%;margin:0;border:0;border-radius:0;box-shadow:none;padding:13px 14px 24px}.nqt-brand-header .nqt-brand-logo{width:40px;height:43px}.nqt-brand-header .nqt-brand-name,body:has(.panel:not(.large)):not(:has(.large)) header .nqt-brand-name{font-size:22px}.nqt-brand-header .nqt-brand-tagline,body:has(.panel:not(.large)):not(:has(.large)) header .nqt-brand-tagline{font-size:12px}.nqt-brand-header:not(.nqt-brand-public) .nqt-header-book{display:none}.nqt-brand-header:not(.nqt-brand-public) .header-actions{width:100%;justify-content:flex-end}.nqt-brand-header:not(.nqt-brand-public) .header-actions label{display:flex;align-items:center;gap:5px}.nqt-brand-header .header-actions button{min-height:36px;padding:6px 9px;font-size:12px}.nqt-brand-header .header-actions select{min-height:34px;font-size:13px}.nqt-grouped .nqt-welcome{min-height:112px;padding:14px 105px 14px 14px}.nqt-welcome::after{width:98px;height:76px}.nqt-grouped .nqt-module{min-height:78px;padding:10px 23px 10px 10px}.nqt-grouped .nqt-module strong{font-size:13px}.nqt-quran-form label{font-size:12px}.nqt-stats,.nqt-modules{gap:7px}.nqt-stock-stats .nqt-stat{min-height:65px}.nqt-stock-stats .nqt-stat strong{font-size:21px}}
+/* iOS keeps 16px form text to avoid auto-zoom; compact height remains. */
+@supports (-webkit-touch-callout:none){@media(max-width:600px){input:not([type=checkbox]),select,textarea,.panel:not(.large) input:not([type=checkbox]),.panel:not(.large) select,.panel:not(.large) textarea,.nqt-quran-form input:not([type=checkbox]),.nqt-quran-form select{font-size:16px}}}
+@media(max-width:350px){.nqt-brand-public .nqt-header-book{width:64px;height:50px}.nqt-brand-header .nqt-brand-name,body:has(.panel:not(.large)):not(:has(.large)) header .nqt-brand-name{font-size:19px}.nqt-quran-form,.panel:not(.large) .nqt-quran-form{grid-template-columns:1fr}.nqt-grouped .nqt-welcome{padding-inline-end:82px}.nqt-welcome::after{width:76px}}
+@media print{header.nqt-brand-header{display:none}.panel,.panel.large{box-shadow:none;background:white}}
+
+/* V1.7.2 â€” executive refinement; presentation only. */
+:root{--ink:#103d49;--primary:#103d49;--paper:#faf8f4;--gold:#c49b48;--muted:#52636a;font:14px/1.45 Inter,"Noto Sans Malayalam","Segoe UI",Arial,system-ui,sans-serif;}
+header.nqt-brand-header,body:has(.panel:not(.large)):not(:has(.large)) header.nqt-brand-header,body:has(.nqt-join) header.nqt-brand-header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand actions";gap:6px;align-items:center;min-height:76px;padding:12px 18px;background:linear-gradient(90deg,#fffaf0b8 0%,#fffaf04a 50%,transparent 85%),radial-gradient(ellipse at 76% 5%,#fff3c9b0 0%,transparent 38%),url('/nqt-sky.webp') center 22%/cover no-repeat;background-color:#b3c9db;border-radius:0 0 18px 18px;border-bottom:2px solid #c49b48;}
+.nqt-brand-header .nqt-brand{grid-area:brand;gap:8px;align-self:center}.nqt-brand-header .nqt-brand-logo{width:39px;height:42px}.nqt-brand-header .nqt-brand-name,body:has(.panel:not(.large)):not(:has(.large)) header .nqt-brand-name{font:700 24px/1.08 Georgia,serif;letter-spacing:-.035em;color:#103d49}.nqt-brand-header .nqt-brand-tagline,body:has(.panel:not(.large)):not(:has(.large)) header .nqt-brand-tagline{font:italic 13px/1.2 Georgia,serif;color:#795110}.nqt-brand-header .header-actions,.nqt-brand-header.nqt-brand-public .header-actions,.nqt-brand-header:not(.nqt-brand-public) .header-actions{grid-area:actions;width:auto;display:flex;flex-wrap:nowrap;justify-content:flex-end!important;align-items:center;gap:5px;z-index:2}.nqt-brand-header .header-actions .nqt-language{display:flex;align-items:center;gap:3px;font-size:12px}.nqt-brand-header .header-actions select{width:auto;min-width:0;max-width:100px;min-height:32px;padding:4px 6px;font-size:13px;background:#fffdf4e8}.nqt-brand-header .header-actions button{min-height:34px;font-size:12px;padding:5px 8px}.nqt-brand-header:not(.nqt-brand-public) .nqt-header-book{display:none}
+.nqt-brand-header.nqt-brand-public{grid-template-rows:auto 55px;grid-template-areas:"brand brand" "actions book";min-height:118px;padding:10px 16px 8px;gap:3px;background-position:center,center,center 23%;}.nqt-brand-public .nqt-header-book{display:block;grid-area:book;width:106px;height:66px;margin:0;justify-self:end;align-self:end;filter:drop-shadow(0 4px 4px #172b3d55)}.nqt-brand-header.nqt-brand-public .header-actions{justify-self:start;justify-content:flex-start!important;align-self:end}.nqt-brand-header.nqt-brand-public .nqt-brand{align-self:start}
+.panel:not(.large),.panel:not(.large):has(.nqt-join){padding:15px 16px 22px;background:#faf8f4}.panel:not(.large) h1,.nqt-quran h1,.nqt-grouped h1{font-size:22px;line-height:1.2;font-weight:650;letter-spacing:-.035em;margin:0 0 6px}.nqt-public-intake>p{font-size:13px;color:var(--muted);margin:0 0 10px}.fields,.panel:not(.large) .fields,.nqt-quran-form{gap:7px;margin:9px 0}.fields label,.nqt-quran-form label,label{font-size:12px;font-weight:600;gap:3px}.fields input:not([type=checkbox]),.fields select,.panel:not(.large) .fields input:not([type=checkbox]),.panel:not(.large) .fields select,.nqt-quran-form input:not([type=checkbox]),.nqt-quran-form select{min-height:38px;height:38px;padding:6px 9px;font-size:16px;border-radius:7px;background:#fff;border:1px solid #c9cece;line-height:1.2}.fields textarea,.panel:not(.large) .fields textarea{min-height:60px;padding:6px 9px;font-size:16px}.nqt-quran-form .check{min-height:24px;padding:2px 0;font-size:12px;line-height:1.35}.nqt-quran-form .check input{width:18px;height:18px}.nqt-quran-form button{min-height:44px;margin-top:1px;border-radius:10px;background:linear-gradient(110deg,#175b65,#103d49);border-color:#103d49}.nqt-optional{margin:0;border:1px solid #dedbd2;border-radius:7px;padding:7px 9px;background:#fffdf8}.nqt-optional summary{font-size:12px;color:#35565d;font-weight:600;cursor:pointer;min-height:20px}.nqt-optional-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}.panel:not(.large) .nqt-public-actions{display:grid;grid-template-columns:1fr;gap:2px;margin:10px 0 0}.panel:not(.large) .nqt-public-actions button{width:100%;min-height:40px;color:#103d49;background:transparent;border:1px solid #a8b9bb;box-shadow:none;font-size:13px;padding:6px 10px}.panel:not(.large) .nqt-public-actions button:last-child{border:0;min-height:34px;text-decoration:underline;text-underline-offset:3px;background:transparent;box-shadow:none}.nqt-grouped .nqt-welcome{background:linear-gradient(95deg,#103d49ed 0%,#103d49c0 46%,#103d4918 100%),url('/nqt-sky.webp') center 20%/cover;min-height:108px}.nqt-grouped .nqt-module{min-height:76px}.nqt-grouped h2{font-size:17px;margin:12px 0 6px}.nqt-compact-nav button{min-height:40px}
+@media(max-width:600px){header.nqt-brand-header,body:has(.panel:not(.large)):not(:has(.large)) header.nqt-brand-header,body:has(.nqt-join) header.nqt-brand-header{padding:9px 12px;gap:4px}.nqt-brand-header:not(.nqt-brand-public){grid-template-columns:1fr;grid-template-areas:"brand" "actions";min-height:74px}.nqt-brand-header:not(.nqt-brand-public) .header-actions{justify-self:end}.nqt-brand-header .nqt-brand-name,body:has(.panel:not(.large)):not(:has(.large)) header .nqt-brand-name{font-size:23px}.nqt-brand-header.nqt-brand-public{grid-template-rows:auto 49px;min-height:108px}.nqt-brand-header .nqt-brand-logo{width:36px;height:39px}.nqt-brand-public .nqt-header-book{width:94px;height:60px}.nqt-brand-header .nqt-brand-tagline{font-size:12px}.panel.large{padding:12px}.nqt-grouped .nqt-module strong{font-size:13px}.nqt-grouped .nqt-welcome h1{font-size:22px}}
+@media(max-width:350px){.nqt-brand-header .nqt-brand-name,body:has(.panel:not(.large)):not(:has(.large)) header .nqt-brand-name{font-size:20px}.nqt-optional-fields{grid-template-columns:1fr}.nqt-brand-public .nqt-header-book{width:80px}}
+@media print{header.nqt-brand-header{display:none!important}}
+
+/* V1.7.3 public actions only */
+.panel:not(.large) .nqt-public-actions > button.subtle{border:1px solid #a8b9bb;min-height:40px;text-decoration:none;background:transparent;color:#103d49;}
+.panel:not(.large) .nqt-public-actions .nqt-public-signup{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:0 4px;font-size:12px;color:#52636a;line-height:1.4;margin-top:2px;}
+.panel:not(.large) .nqt-public-actions .nqt-public-signup button.nqt-signup-link{display:inline-block;width:auto;min-height:32px;padding:4px 0;border:0;background:transparent;box-shadow:none;color:#103d49;font-size:12px;font-weight:600;text-decoration:underline;text-underline-offset:2px;}

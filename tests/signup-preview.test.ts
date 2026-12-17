@@ -24,8 +24,8 @@ test('localhost signup reaches pending with neither verification nor protected a
   assert.equal(signedIn.status, 200);
   const cookie = signedIn.headers.getSetCookie()[0].split(';')[0];
   const registration = { requestedRole: 'VOLUNTEER', consent: true, noticeVersion: 'draft-v1', fields: {
-    fullName: 'Fixture', fatherName: 'Fixture', age: 25, sex: 'Fixture', mobile: '+12025550123',
-    location: 'Fixture', address: 'Fixture', district: 'Kozhikode', state: 'Fixture', country: 'Fixture',
+    fullName: 'Fixture', mobile: '+12025550123',
+    location: 'Fixture', district: 'Kozhikode',
   } };
   assert.equal((await uam.POST(post('/api/uam/register', { ...registration, requestedRole: 'ADMIN' }, cookie))).status, 400);
   assert.equal((await uam.POST(post('/api/uam/register', registration, cookie))).status, 200);

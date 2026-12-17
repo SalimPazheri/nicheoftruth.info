@@ -1,0 +1,42 @@
+import { useEffect, useState } from 'react';
+import { api, message } from './client.ts';
+import { districts } from '../../../integrations/niche-of-truth/config.ts';
+export type QuranView = 'quran-register' | 'quran-summary' | 'quran-requests' | 'quran-pending';
+export const quranMenus: {id:QuranView;permission:string;title:string;icon:string}[] = [
+  {id:'quran-summary',permission:'Q01',title:'Quran Dashboard',icon:'▦'},
+  {id:'quran-requests',permission:'Q02',title:'View Quran Requests',icon:'☷'},
+  {id:'quran-register',permission:'Q03',title:'Register Quran Request',icon:'＋'},
+  {id:'quran-pending',permission:'Q09',title:'Pending Deliveries',icon:'◷'},
+];
+const errors: Record<string,string> = { quran_duplicate:'A matching request already exists. Ask an administrator to review it.', quran_pilot_unavailable:'Quran pilot is available only in the configured local Development environment.' };
+function explain(e:unknown) { return e instanceof Error && errors[e.message] || message(e); }
+type Item = {id:string;public_reference:string;status:string;method:string;full_name:string;district:string;area:string;phone:string|null};
+type Result = {counts?:{status:string;total:number}[];items?:Item[];truncated?:boolean};
+export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicIntake?:boolean}) {
+  const [busy,setBusy]=useState(false), [error,setError]=useState(''), [result,setResult]=useState<Result>(), [friend,setFriend]=useState(false), [saved,setSaved]=useState(''), [query,setQuery]=useState('');
+  async function load(ref='') { setBusy(true);setError('');setResult(undefined); try {setResult(await api<Result>('uam',view,{reference:ref.trim()}));}catch(e){setError(explain(e));}finally{setBusy(false);} }
+  useEffect(()=>{if(view!=='quran-register') void load();},[view]);
+  return <section className={publicIntake?"nqt-quran nqt-public-intake":"nqt-quran"} aria-label="Quran Distribution"><h1>{publicIntake?'Request a Free Quran':quranMenus.find(m=>m.id===view)?.title}</h1>{publicIntake&&<p>Free Malayalam Quran. No account required.</p>}
+    {view==='quran-register' ? <>
+      {saved ? <div className="nqt-quran-result" role="status"><h2>Request received</h2>{publicIntake?<p>Your request has been received for review. Our team may contact you to arrange delivery. Please do not submit the same request again.</p>:<><p>Reference: <strong>{saved}</strong></p><p>Awaiting assignment. No stock has been deducted.</p></>}<button onClick={()=>{setSaved('');setFriend(false);}}>Register another request</button></div> :
+      <form className="fields nqt-quran-form" onSubmit={async e=>{e.preventDefault();if(busy)return;const f=new FormData(e.currentTarget);setBusy(true);setError('');try{const response=await api<{reference?:string;accepted?:boolean}>('uam',publicIntake?'public-quran-register':view,{fullName:f.get('fullName'),phone:String(f.get('country'))+String(f.get('phone')).trim(),district:f.get('district'),area:f.get('area'),gender:f.get('gender')||undefined,address:f.get('address')||undefined,forFriend:friend,requesterName:friend?f.get('requesterName'):undefined,requesterPhone:friend?f.get('requesterPhone'):undefined,consent:f.get('consent')==='on'});setSaved(publicIntake&&response.accepted?'accepted':response.reference??'');}catch(err){setError(explain(err));}finally{setBusy(false);}}}>
+        <label className="wide">Recipient name<input name="fullName" placeholder="Enter recipient name" required minLength={2} maxLength={160} autoComplete="off" /></label>
+        <label className="wide">Mobile / WhatsApp<span className="nqt-phone"><select name="country" aria-label="Country code" defaultValue="+91">{['+91','+971','+973','+966','+968','+974','+965'].map(v=><option key={v}>{v}</option>)}</select><input name="phone" required type="tel" inputMode="tel" placeholder="Mobile number" maxLength={18}/></span></label>
+        <label>Location<input name="area" placeholder="Town / locality" required maxLength={150}/></label><label>District<select name="district" defaultValue="" required><option value="" disabled>Select</option>{districts.filter(d=>d!=='Other').map(d=><option key={d}>{d}</option>)}</select></label>
+        <details className="wide nqt-optional"><summary>Additional details (optional)</summary><div className="nqt-optional-fields">
+        <label className="wide">Address (optional)<input name="address" placeholder="Address (if needed)" maxLength={500}/></label>
+        <label>Gender (optional)<select name="gender" defaultValue=""><option value="">Not specified</option>{['Male','Female','Other','Prefer not to say'].map(g=><option key={g}>{g}</option>)}</select></label>
+        </div></details>
+        <label className="check wide"><input type="checkbox" checked={friend} onChange={e=>setFriend(e.target.checked)}/> For another person</label>
+        {friend&&<><label>Requester name<input name="requesterName" required minLength={2} maxLength={160}/></label><label>Requester phone (+country code)<input name="requesterPhone" required type="tel"/></label></>}
+        <label className="check wide"><input name="consent" type="checkbox" required/> Recipient has agreed to the use of these details for Quran delivery.</label>
+        <button className="wide" disabled={busy}>{busy?'Submitting…':publicIntake?'Submit Request':'Submit Quran Request'}</button>
+      </form>}
+    </> : <>
+      {view!=='quran-summary' && <form className="nqt-quran-search" onSubmit={e=>{e.preventDefault();void load(query);}}><label>Request reference<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="NQT-… (optional)"/></label><button disabled={busy}>Find / Refresh</button></form>}
+      {view==='quran-summary'&&<button className="subtle" disabled={busy} onClick={()=>void load()}>Refresh</button>}
+      {busy&&<p role="status">Loading…</p>}
+      {result?.counts&&<div className="nqt-stats">{result.counts.map(c=><div className="nqt-stat" key={c.status}><strong>{c.total}</strong>{c.status.replaceAll('_',' ')}</div>)}{!result.counts.length&&<p>No requests in your scope.</p>}</div>}
+      {result?.items&&<div className="rows">{result.items.map(r=><article className="nqt-quran-row" key={r.id}><strong>{r.full_name}</strong><p>{r.public_reference} · {r.status.replaceAll('_',' ')}</p><p>{r.area}, {r.district} · {r.method.replaceAll('_',' ')}</p>{r.phone&&<a href={'tel:'+r.phone.replace(/[^+0-9]/g,'')}>{r.phone}</a>}</article>)}{!result.items.length&&<p>No matching requests in your scope.</p>}{result.truncated&&<p>Showing latest 100. Use the exact reference to find older requests.</p>}</div>}
+    </>}{error&&<p className="error" role="alert">{error}</p>}</section>;
+}

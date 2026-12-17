@@ -4,7 +4,7 @@ import { action, appOrigin, endpoint, guard, HttpError, input, json, networkKey 
 import { allowRate, database, required } from './db.ts';
 
 const sessionSchema = z.object({
-  user: z.object({ id: z.string().min(1).max(256), email, emailVerified: z.boolean() }),
+  user: z.object({ id: z.string().min(1).max(256), email, name: z.string().trim().max(160).optional(), emailVerified: z.boolean() }),
   session: z.object({ id: z.string().min(1).max(256), userId: z.string().min(1).max(256) }),
 });
 const newPassword = z.string().min(12).max(128);

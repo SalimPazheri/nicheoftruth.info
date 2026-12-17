@@ -115,3 +115,34 @@ test('Postgres migrations enforce insert idempotency and isolate the public func
     await assert.rejects(db.query('DELETE FROM uam.audit_events'), /permission denied/);
   } finally { await db.close(); }
 });
+
+
+test('V1.5 role defaults preserve explicit Quran permissions and scope', async () => {
+  const { defaultPermissions, permissionKeys } = await import('../integrations/niche-of-truth/permission-catalog.ts');
+  assert.equal(new Set(permissionKeys).size, permissionKeys.length);
+  assert.ok(permissionKeys.length <= 100);
+  assert.deepEqual(defaultPermissions.EXECUTIVE, ['Q01','Q02','Q03','Q07','Q08','Q09','Q11']);
+  assert.deepEqual(defaultPermissions.VOLUNTEER, ['Q03','Q07']);
+  assert.deepEqual(defaultPermissions.WELL_WISHER, []);
+  for (const permission of ['users.list','users.approve','users.assign','S07']) assert.ok(defaultPermissions.ADMIN.includes(permission));
+  const volunteer = {...base, permissions: defaultPermissions.VOLUNTEER};
+  assert.equal(permits(volunteer,'Q07','Kozhikode'),true);
+  assert.equal(permits(volunteer,'Q07','Kannur'),false);
+  assert.equal(permits(volunteer,'Q08','Kozhikode'),false);
+  assert.equal(canManage({...base,role:'ADMIN',permissions:defaultPermissions.ADMIN},'users.assign','Kozhikode','ADMIN'),false);
+});
+
+import { quranRegistration } from '../packages/uam-neon/quran.ts';
+test('Quran registration validates consent, district and requester and rejects injected roles',()=>{
+  const d={fullName:'Test Recipient',phone:'+91 9876543210',district:'Kozhikode',area:'Test locality',forFriend:false,consent:true};
+  assert.equal(quranRegistration.parse(d).phone,'+919876543210');
+  for(const v of [{...d,consent:false},{...d,district:'*'},{...d,forFriend:true},{...d,role:'SUPER_ADMIN'},{...d,stockist_id:'invalid'}]) assert.equal(quranRegistration.safeParse(v).success,false);
+  assert.equal(quranRegistration.safeParse({...d,forFriend:true,requesterName:'Test Friend',requesterPhone:'+919876543211'}).success,true);
+});
+test('Q03 access is distinct from request viewing and delivery',()=>{
+  const volunteer={...base,permissions:['Q03','Q07']};
+  assert.equal(permits(volunteer,'Q03','Kozhikode'),true);
+  assert.equal(permits(volunteer,'Q03','Kannur'),false);
+  assert.equal(permits(volunteer,'Q02','Kozhikode'),false);
+  assert.equal(permits(volunteer,'Q03','Kozhikode') && permits({...volunteer,state:'SUSPENDED'},'Q03','Kozhikode'),false);
+});

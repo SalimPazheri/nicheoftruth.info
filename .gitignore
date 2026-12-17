@@ -3,3 +3,19 @@ dist/
 .vercel/
 .env*
 !.env.example
+
+# NQT local backups and update packages
+.nqt-*-backup-*/
+*.bak
+*.zip
+update-nqt-*.mjs
+update-uam-*.mjs
+README-V1.*.txt
+README-1.*.txt
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+node_modules/
+dist/

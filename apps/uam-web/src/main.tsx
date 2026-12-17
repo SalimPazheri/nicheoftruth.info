@@ -1,14 +1,15 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { appConfig } from '../../../integrations/niche-of-truth/config.ts';
+import { appConfig, districts } from '../../../integrations/niche-of-truth/config.ts';
 import { email as emailSchema, registrationSchema, type Role, type State } from '../../../packages/uam-contracts/index.ts';
 import { api, message } from './client.ts';
-import { Admin } from './admin.tsx';
+import { Dashboard, type DashboardView } from './dashboard.tsx';
 import { LocaleContext, locales, useLocale, type Locale } from './locale.ts';
 import './style.css';
+import { QuranScreen } from './quran.tsx';
 
-type Status = { registered: boolean; emailVerified: boolean; emailBound: boolean; mobileVerified: boolean; state?: State; role?: Role; active: boolean; permissions: string[]; stepUp: boolean; signupPreview?: boolean };
-type SignedOutPreview = { authenticated: false; signupPreview: true };
+type Status = { name?: string; email?: string; registered: boolean; emailVerified: boolean; emailBound: boolean; mobileVerified: boolean; state?: State; role?: Role; active: boolean; permissions: string[]; stepUp: boolean; otpRequired?: boolean; signupPreview?: boolean };
+type SignedOutPreview = { authenticated: false; signupPreview?: boolean; otpRequired?: boolean };
 type Mode = 'sign-in' | 'sign-up' | 'forgot-password' | 'reset-password';
 
 const params = new URLSearchParams(location.search);
@@ -23,23 +24,29 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
   const { locale, t } = useLocale();
   const [status, setStatus] = useState<Status | null>();
   const [isSignupPreview, setIsSignupPreview] = useState(false);
+  const [otpRequired, setOtpRequired] = useState(true);
   const [mode, setMode] = useState<Mode>(resetToken ? 'reset-password' : invitationFromLink ? 'sign-up' : 'sign-in');
   const authMode = isSignupPreview && (mode === 'forgot-password' || mode === 'reset-password') ? 'sign-in' : mode;
+  const [publicHome, setPublicHome] = useState(!resetToken && !invitationFromLink);
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  useEffect(() => { setShowPassword(false); }, [authMode]);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [challenge, setChallenge] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [view, setView] = useState(params.get('view') === 'site' ? 'site' : 'people');
+  const [sameWhatsApp, setSameWhatsApp] = useState(true);
+  const [view, setView] = useState<DashboardView>('home');
 
   async function refresh() {
     try {
       const result = await api<Status | SignedOutPreview>('uam', 'status');
       setIsSignupPreview(result.signupPreview === true);
+      setOtpRequired(result.otpRequired !== false);
       setStatus('authenticated' in result ? null : result);
     }
     catch (fault) {
-      if (fault instanceof Error && fault.message === 'sign_in_required') setStatus(null);
+      if (fault instanceof Error && fault.message === 'sign_in_required') { setOtpRequired(true); setStatus(null); }
       else throw fault;
     }
   }
@@ -70,12 +77,12 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     const email = data.get('email')?.toString().trim();
     const password = data.get('password');
     if (authMode !== 'reset-password' && !emailSchema.safeParse(email).success) { setError('Enter a valid email address.'); return; }
-    if ((authMode === 'sign-up' || authMode === 'reset-password') && password !== data.get('confirm')) {
+    if (authMode === 'reset-password' && password !== data.get('confirm')) {
       setError('The passwords must match.'); return;
     }
     if (authMode === 'sign-up') {
       const result = await api<{ signupPreview?: boolean }>('auth', authMode, { email, password, name: data.get('name') });
-      setNotice(result.signupPreview ? 'Local test account created. Sign in to continue.' : 'Account created. Verify your email with a link or code before continuing.');
+      setNotice(result.signupPreview ? 'Local test account created. Sign in to continue.' : (otpRequired ? 'Account created. Verify your email with a link or code before continuing.' : 'Account created. Sign in to complete your access request.'));
       setMode('sign-in');
     } else if (authMode === 'forgot-password') {
       await api('auth', authMode, { email });
@@ -121,38 +128,42 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
   const privileged = status?.role === 'ADMIN' || status?.role === 'SUPER_ADMIN';
   const canViewSite = privileged || status?.permissions.some(permission => ['feedback.read','guides.read','guides.manage'].includes(permission));
   if (status === undefined) content = <p role="status">{t("Checking your session…")}</p>;
-  else if (!status || authMode === 'reset-password') {
-    const title: Record<Mode, string> = { 'sign-in': 'Sign in', 'sign-up': 'Request access', 'forgot-password': 'Forgot password', 'reset-password': 'Choose a new password' };
+  else if (!status && publicHome && !isSignupPreview && authMode === 'sign-in') {
+    content = <><QuranScreen view="quran-register" publicIntake/><div className="actions nqt-public-actions"><button className="subtle" onClick={()=>{setPublicHome(false);setError('');}}>Sign In</button><div className="nqt-public-signup"><span>Don't have an account?</span> <button type="button" className="subtle nqt-signup-link" onClick={()=>{setPublicHome(false);setMode('sign-up');setError('');}}>Sign up here</button></div></div></>;
+  } else if (!status || authMode === 'reset-password') {
+    const title: Record<Mode, string> = { 'sign-in': 'Sign in', 'sign-up': 'Sign up / Request access', 'forgot-password': 'Forgot password', 'reset-password': 'Choose a new password' };
     content = <>
       <h1>{t(title[authMode])}</h1>
       {isSignupPreview && <p>{t('This preview uses temporary test accounts. Password recovery requires the full app.')}</p>}
       <form className="fields" onSubmit={handle(credentials)} key={authMode}>
         {authMode === 'sign-up' && <label>{t("Full name")}<input name="name" autoComplete="name" maxLength={160} required /></label>}
         {authMode !== 'reset-password' && <label>{t("Email address")}<input name="email" type="email" autoComplete="email" required /></label>}
-        {authMode !== 'forgot-password' && <label>{t("Password")}<input name="password" type="password" minLength={authMode === 'sign-in' ? 1 : 12} maxLength={128} autoComplete={authMode === 'sign-in' ? 'current-password' : 'new-password'} required /></label>}
-        {(authMode === 'sign-up' || authMode === 'reset-password') && <label>{t("Confirm password")}<input name="confirm" type="password" autoComplete="new-password" required /></label>}
+        {authMode !== 'forgot-password' && <label>{t("Password")}<span className="nqt-password"><input name="password" type={showPassword ? "text" : "password"} minLength={authMode === 'sign-in' ? 1 : 12} maxLength={128} autoComplete={authMode === 'sign-in' ? 'current-password' : 'new-password'} required /><button type="button" className="subtle" aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{t(showPassword ? "Hide" : "Show")}</button></span>{authMode !== 'sign-in' && <small>At least 12 characters. A memorable passphrase works well.</small>}</label>}
+        {authMode === 'reset-password' && <label>{t("Confirm password")}<input name="confirm" type="password" autoComplete="new-password" required /></label>}
         <button disabled={busy} type="submit">{t(authMode === 'forgot-password' ? 'Send reset link' : title[authMode])}</button>
       </form>
       <div className="actions">
         {authMode !== 'sign-in' && <button className="subtle" onClick={() => { setMode('sign-in'); setError(''); }}>{t("Back to sign in")}</button>}
-        {authMode === 'sign-in' && <><button className="subtle" onClick={() => setMode('sign-up')}>{t("Request access")}</button>{!isSignupPreview && <button className="subtle" onClick={() => setMode('forgot-password')}>{t("Forgot password")}</button>}</>}
+        {authMode === 'sign-in' && <>{!isSignupPreview&&<button className="subtle" onClick={()=>{setPublicHome(true);setError('');}}>Request a free Quran</button>}<button className="subtle" onClick={() => setMode('sign-up')}>{t("Sign up / Request access")}</button>{!isSignupPreview && <button className="subtle" onClick={() => setMode('forgot-password')}>{t("Forgot password")}</button>}</>}
       </div>
-      {authMode === 'sign-in' && !isSignupPreview && <details><summary>{t("Resend verification email")}</summary><form className="fields" onSubmit={handle(async data => {
+      {authMode === 'sign-in' && !isSignupPreview && otpRequired && <details><summary>{t("Resend verification email")}</summary><form className="fields" onSubmit={handle(async data => {
         await api('auth', 'resend-email', { email: data.get('email') }); setNotice('If this address is eligible, a verification email will arrive shortly.');
       })}><label>{t("Email address")}<input name="email" type="email" autoComplete="email" required /></label><button disabled={busy}>{t("Send verification email")}</button></form></details>}
-      {authMode === 'sign-in' && !isSignupPreview && <details><summary>{t('Verify with an email code')}</summary>{emailCodeForm}</details>}
+      {authMode === 'sign-in' && !isSignupPreview && otpRequired && <details><summary>{t('Verify with an email code')}</summary>{emailCodeForm}</details>}
     </>;
-  } else if (!status.signupPreview && (!status.emailVerified || (status.registered && !status.emailBound))) {
+  } else if (!status.signupPreview && ((otpRequired && !status.emailVerified) || (status.registered && !status.emailBound))) {
     content = <><h1>{t("Verify your email address")}</h1><p>{t("Your verified email must match your access request. Check your inbox or contact an administrator if your address has changed.")}</p>
       {!status.emailVerified && emailCodeForm}
       <button className="subtle" onClick={() => void run(refresh)} disabled={busy}>{t("Check status")}</button></>;
   } else if (!status.registered) {
-    content = <><h1>{t("Complete your access request")}</h1><form className="fields grid" onSubmit={handle(async (data, form) => {
+    content = <><h1>{t("Join us")}</h1><form className="fields grid nqt-join" onSubmit={handle(async (data, form) => {
       const fields: Record<string, string | number> = {};
       for (const [name, field] of Object.entries(appConfig.fields)) {
         const value = String(data.get(name) ?? '').trim();
         if (value) fields[name] = field.type === 'number' ? Number(value) : value;
       }
+      fields.mobile = `${data.get('dialCode') ?? ''}${String(data.get('mobile') ?? '').replace(/[\s()-]/g, '')}`;
+      if (sameWhatsApp) fields.whatsapp = fields.mobile;
       const request = registrationSchema(appConfig).safeParse({ fields, requestedRole: data.get('requestedRole'),
         noticeVersion: appConfig.noticeVersion, locale, consent: data.get('consent') === 'on' });
       if (!request.success) {
@@ -175,22 +186,18 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       setFieldErrors({});
       await api('uam', 'register', request.data); await refresh();
     })}>
-      {Object.entries(appConfig.fields).map(([name, field]) => {
-        const error = fieldErrors[name];
-        const hint = field.type === 'tel' ? `${name}-hint` : undefined;
-        const props = { name, required: field.required, 'aria-invalid': !!error,
-          'aria-describedby': error ? `${name}-error` : hint };
-        return <label key={name}>{t(field.label)}{field.type === 'textarea'
-          ? <textarea {...props} rows={3} /> : <input {...props} type={field.type} />}
-          {error ? <small id={`${name}-error`} role="alert" className="error">{t(error)}</small>
-            : hint && <small id={hint}>{t('Start with + and the country code, followed by the phone number.')}</small>}
-        </label>;
-      })}
-      <label>{t("Requested role")}<select name="requestedRole">{appConfig.requestableRoles.map(role => <option key={role} value={role}>{t(role)}</option>)}</select></label>
-      <fieldset className="wide"><legend>{t("Privacy notice")}</legend><p>{t(appConfig.notice)}</p><label className="check"><input type="checkbox" name="consent" required /> {t("I consent to use of these details for this access request.")}</label></fieldset>
-      <button disabled={busy}>{t("Submit access request")}</button>
+      <label className="wide">{t('Full name')}<input name="fullName" defaultValue={status.name ?? ''} autoComplete="name" required maxLength={160}/>{fieldErrors.fullName && <small className="error">{t(fieldErrors.fullName)}</small>}</label>
+      {status.email && <p className="wide nqt-identity">{status.email}</p>}
+      <label className="wide">{t('Mobile number')}<span className="nqt-phone"><select name="dialCode" aria-label="Country code" defaultValue="+91">{['+91','+971','+973','+966','+968','+974','+965','+1','+44','+'].map(code => <option key={code} value={code}>{code === '+' ? 'Other +' : code}</option>)}</select><input name="mobile" type="tel" autoComplete="tel-national" required placeholder="Mobile number"/></span>{fieldErrors.mobile && <small className="error">{t(fieldErrors.mobile)}</small>}</label>
+      <label className="check wide"><input type="checkbox" checked={sameWhatsApp} onChange={e => setSameWhatsApp(e.target.checked)}/>{t('Same number for WhatsApp')}</label>
+      {!sameWhatsApp && <label className="wide">{t('WhatsApp number')}<input name="whatsapp" type="tel" placeholder="+91…" required/>{fieldErrors.whatsapp && <small className="error">{t(fieldErrors.whatsapp)}</small>}</label>}
+      <label>{t('Location')}<input name="location" required maxLength={160} placeholder="Town / Village"/></label>
+      <label>{t('District')}<select name="district" required defaultValue=""><option value="" disabled>{t('Select district')}</option>{districts.map(d => <option key={d} value={d}>{t(d)}</option>)}</select></label>
+      <label className="wide">{t("Requested role")}<select name="requestedRole" defaultValue="VOLUNTEER">{appConfig.requestableRoles.map(role => <option key={role} value={role}>{t(role)}</option>)}</select></label>
+      <fieldset className="wide"><legend>{t("Privacy notice")}</legend><details><summary>{t("Privacy notice")}</summary><p>{t(appConfig.notice)}</p></details><label className="check"><input type="checkbox" name="consent" required /> {t("I consent to use of these details for this access request.")}</label></fieldset>
+      <button className="wide" disabled={busy}>{t("Submit access request")}</button>
     </form></>;
-  } else if ((!status.signupPreview && status.state === 'PENDING' && !status.mobileVerified) || (status.active && privileged && !status.stepUp)) {
+  } else if (otpRequired && ((!status.signupPreview && status.state === 'PENDING' && !status.mobileVerified) || (status.active && privileged && !status.stepUp))) {
     const purpose = status.active ? 'stepup' : 'mobile';
     content = <>
       <h1>{t(purpose === 'mobile' ? 'Verify your mobile number' : 'Verify administrative access')}</h1>
@@ -205,24 +212,16 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     </>;
   } else if (!status.active) {
     const state = status.state === 'PENDING' ? 'Pending approval' : status.state === 'REJECTED' ? 'Request declined' : status.state === 'SUSPENDED' ? 'Account suspended' : 'Account deactivated';
-    content = <><h1>{t(state)}</h1><p>{t(status.signupPreview ? 'Local signup test complete. This test account has no application access.' : status.state === 'PENDING' ? 'Your email and mobile are verified. A reviewer will decide your access request.' : 'Contact an administrator for help with your access.')}</p><button disabled={busy} onClick={() => void run(refresh)}>{t("Check status")}</button></>;
+    content = <><h1>{t(state)}</h1><p>{t(status.signupPreview ? 'Local signup test complete. This test account has no application access.' : status.state === 'PENDING' ? (otpRequired ? 'Your email and mobile are verified. A reviewer will decide your access request.' : 'Your access request is pending administrator approval.') : 'Contact an administrator for help with your access.')}</p><button disabled={busy} onClick={() => void run(refresh)}>{t("Check status")}</button></>;
   } else {
-    content = <>
-      <h1>{t(privileged ? 'Administration' : 'Access approved')}</h1>
-      {privileged && canViewSite && <nav aria-label={t("Administration")} className="actions">
-        <button className="subtle" aria-pressed={view === 'people'} onClick={() => setView('people')}>{t("People and permissions")}</button>
-        <button className="subtle" aria-pressed={view === 'site'} onClick={() => setView('site')}>{t("Feedback and guides")}</button>
-        <button className="subtle" disabled={busy} onClick={() => void run(refresh)}>{t("Check session")}</button>
-      </nav>}
-      {(privileged || canViewSite) && <Admin key={view} view={!privileged ? 'site' : view} role={status.role} permissions={status.permissions} />}
-    </>;
+    content = <Dashboard role={status.role} permissions={status.permissions} privileged={privileged} canViewSite={!!canViewSite} view={view} setView={setView} busy={busy} refresh={() => void run(refresh)} />;
   }
 
-  return <><header><span>{appConfig.name}</span><div className="header-actions">
-    <label>{t('Language')}<select value={locale} onChange={event => setLocale(event.target.value as Locale)}>
+  return <><header className={status?.active ? 'nqt-brand-header' : 'nqt-brand-header nqt-brand-public'}><div className="nqt-brand"><img className="nqt-brand-logo" src="/nqt-brand-logo.png" alt=""/><div className="nqt-brand-copy"><span className="nqt-brand-name">Niche of Truth</span><span className="nqt-brand-tagline">Guide to Salvation</span></div></div><img className="nqt-header-book" src="/nqt-quran.png" alt=""/><div className="header-actions">
+    <label className="nqt-language"><span aria-hidden="true">🌐</span><select aria-label={t('Language')} value={locale} onChange={event => setLocale(event.target.value as Locale)}>
       {locales.map(code => <option key={code} value={code}>{languageNames[code]}</option>)}
     </select></label>{status && <button className="subtle" disabled={busy} onClick={() => void run(async () => {
-    await api('auth', 'sign-out', {}); setChallenge(undefined); setStatus(null); setMode('sign-in');
+    await api('auth', 'sign-out', {}); setView('home'); setChallenge(undefined); setStatus(null); setMode('sign-in'); setPublicHome(true);
   })}>{t("Sign out")}</button>}</div></header><main className={status?.active ? 'panel large' : 'panel'}>
         {error && <p className="error" role="alert">{t(error)}</p>}{notice && <p role="status">{t(notice)}</p>}{content}
   </main></>;
@@ -246,3 +245,4 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
+if ('serviceWorker' in navigator) window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => {}); });

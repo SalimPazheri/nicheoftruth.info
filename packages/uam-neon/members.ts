@@ -2,10 +2,14 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { appScope, code, email, phone, registrationSchema, role, uuid, type AppConfig, type Role, type State } from '../uam-contracts/index.ts';
-import { active, canManage, permits, privileged, type Access } from '../uam-core/policy.ts';
+import { active, canManage, permits, privileged, localOtpOptional, type Access } from '../uam-core/policy.ts';
 import { resendEmail, twilioVerify } from '../uam-delivery/providers.ts';
 import { identity, type Identity } from './auth.ts';
 import { allowRate, database, digest, one, required, transaction } from './db.ts';
+import { eventInput, eventPermission, eventDistribution } from './event-distribution.ts';
+import { streetInput, streetPermission, streetDawa } from './street-dawa.ts';
+import { operations, operationPermission, stockOperations } from './quran-operations.ts';
+import { quranRegistration, quranRead, quranDistricts } from './quran.ts';
 import { action, appOrigin, assertReady, endpoint, guard, HttpError, input, json, networkKey } from './http.ts';
 
 type Member = Access & { id: string; mobile: string; mobile_verified_at: Date | null; security_version: number };
@@ -14,7 +18,7 @@ type Db = Pick<PoolClient, 'query'>;
 
 async function member(db: Db, app: string, actor: Identity) {
   return one<Member>(db, `SELECT id, mobile, mobile_verified_at, security_version, state, scope, assigned_role AS role,
-    approved_at IS NOT NULL AS approved, $4 AND email = $5 AS "emailVerified", mobile_verified_at IS NOT NULL AS "mobileVerified",
+    approved_at IS NOT NULL AS approved, email = $5 AS "emailBound", $4 AND email = $5 AS "emailVerified", mobile_verified_at IS NOT NULL AS "mobileVerified",
     ARRAY(SELECT permission FROM uam.role_permissions p WHERE p.app_key = m.app_key AND p.role = m.assigned_role) AS permissions
     FROM uam.members m WHERE app_key = $1 AND auth_issuer = $2 AND auth_subject = $3`,
   [app, actor.issuer, actor.id, actor.emailVerified, actor.email]);
@@ -22,7 +26,7 @@ async function member(db: Db, app: string, actor: Identity) {
 
 async function current(db: Db, app: string, actor: Identity) {
   const row = await member(db, app, actor);
-  if (!row?.emailVerified) throw new HttpError(403, 'verified_membership_required');
+  if (!row || !row.emailBound || (!row.emailVerified && !localOtpOptional())) throw new HttpError(403, 'verified_membership_required');
   return row;
 }
 
@@ -44,14 +48,14 @@ async function elevated(db: Db, app: string, actor: Identity, row: Member) {
 async function manage(db: Db, app: string, actor: Identity) {
   const row = await current(db, app, actor);
   if (!active(row) || !privileged(row.role)) throw new HttpError(403, 'forbidden');
-  if (!await elevated(db, app, actor, row)) throw new HttpError(403, 'step_up_required');
+  if (!localOtpOptional() && !await elevated(db, app, actor, row)) throw new HttpError(403, 'step_up_required');
   return row;
 }
 
 export async function accessFor(db: Db, app: string, actor: Identity, permission: string, scope: string | null) {
   const row = await current(db, app, actor);
   if (!permits(row, permission, scope ?? row.scope)) throw new HttpError(403, 'forbidden');
-  if (privileged(row.role) && !await elevated(db, app, actor, row)) throw new HttpError(403, 'step_up_required');
+  if (!localOtpOptional() && privileged(row.role) && !await elevated(db, app, actor, row)) throw new HttpError(403, 'step_up_required');
   return row;
 }
 
@@ -104,6 +108,40 @@ export function uamEndpoint(config: AppConfig) {
     const route = action(request);
     guard(request, ['status','admin','audit'].includes(route ?? '') ? 'GET' : 'POST');
     assertReady(config.noticeVersion);
+    // Anonymous intake only: never grants membership, assignment, or stock access.
+    if (app === 'niche-of-truth' && route === 'public-quran-register') {
+      if (!localOtpOptional()) throw new HttpError(503, 'quran_pilot_unavailable');
+      const data = await input(request, quranRegistration);
+      // Commit rate counters independently, including duplicate/rejected submissions.
+      const allowed = await transaction(async tx => {
+        const global = await allowRate(tx, `quran:public:${app}:global`, 600, 120);
+        if (!global) return false;
+        const network = await allowRate(tx, `quran:public:${app}:network:${networkKey(request)}`, 600, 20);
+        if (!network) return false;
+        return allowRate(tx, `quran:public:${app}:phone:${data.phone}`, 3600, 5);
+      });
+      if (!allowed) throw new HttpError(429, 'try_again_later');
+      return transaction(async tx => {
+        await lockApp(tx, app);
+        const existing = await one(tx, `SELECT 1 FROM public.recipients r JOIN public.quran_requests q ON q.recipient_id=r.id
+          WHERE (r.normalized_phone=$1 OR regexp_replace(r.phone, '[^0-9]', '', 'g')=$1)
+          AND lower(trim(r.full_name))=lower($2) AND lower(trim(r.district))=lower($3) AND q.status<>'CANCELLED' LIMIT 1`,
+          [data.phone.slice(1), data.fullName, data.district]);
+        // Do not expose an existing recipient's reference or details to an anonymous caller.
+        if (existing) return json({ accepted: true }, 202);
+        const recipient = await one<{id:string}>(tx, `INSERT INTO public.recipients(full_name,gender,district,area,address,phone,normalized_phone)
+          VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [data.fullName,data.gender ?? null,data.district,data.area,data.address ?? null,data.phone,data.phone.slice(1)]);
+        if (!recipient) throw new HttpError(503, 'service_unavailable');
+        const created = await one<{id:string;public_reference:string}>(tx, `INSERT INTO public.quran_requests(recipient_id,requester_name,requester_phone,for_friend,consent_recorded_at,method,status)
+          VALUES($1,$2,$3,$4,now(),'STOCKIST','SUBMITTED') RETURNING id,public_reference`,
+          [recipient.id,data.forFriend ? data.requesterName : data.fullName,data.forFriend ? data.requesterPhone : data.phone,data.forFriend]);
+        if (!created) throw new HttpError(503, 'service_unavailable');
+        await tx.query('INSERT INTO uam.audit_events(app_key, trace_id, action, details) VALUES ($1,$2,$3,$4)',
+          [app,trace,'quran_request_registered',JSON.stringify({request_id:created.id,source:'public',district:data.district})]);
+        // Uniform response avoids disclosing whether a matching person already exists.
+        return json({ accepted: true }, 202);
+      });
+    }
     if (route === 'invitation-session') {
       const data = await input(request, invitationSession);
       const id = verifiedInvite(app, data.token);
@@ -112,18 +150,104 @@ export function uamEndpoint(config: AppConfig) {
       }
       return json({ ok: true }, 200, inviteCookie(data.token, 86_400));
     }
-    const actor = await identity(request);
+    let actor: Identity;
+    try { actor = await identity(request); }
+    catch (error) {
+      if (route === 'status' && localOtpOptional() && error instanceof HttpError && error.status === 401) return json({ authenticated: false, otpRequired: false });
+      throw error;
+    }
     const db = database();
+
+    if (app==='niche-of-truth' && route==='event-distribution') {
+      if (!localOtpOptional()) throw new HttpError(503,'quran_pilot_unavailable');
+      const data=await input(request,eventInput);
+      return transaction(async tx=>{
+        await lockApp(tx,app);
+        const row=await accessFor(tx,app,actor,eventPermission(data),null);
+        return json(await eventDistribution(tx,app,row,actor,data,trace));
+      });
+    }
+
+    if (app==='niche-of-truth' && route==='street-dawa') {
+      if (!localOtpOptional()) throw new HttpError(503,'quran_pilot_unavailable');
+      const data=await input(request,streetInput);
+      return transaction(async tx=>{
+        await lockApp(tx,app);
+        const row=await accessFor(tx,app,actor,streetPermission(data),null);
+        return json(await streetDawa(tx,app,row,actor,data,trace));
+      });
+    }
+
+    // V1.6.2 local-only stockist pilot, with UAM authorization and atomic ledger writes.
+    if (app==='niche-of-truth' && route==='quran-operations') {
+      if (!localOtpOptional()) throw new HttpError(503,'quran_pilot_unavailable');
+      const data=await input(request,operations);
+      return transaction(async tx=>{
+        await lockApp(tx,app);
+        const row=await accessFor(tx,app,actor,operationPermission(data),null);
+        return json(await stockOperations(tx,app,row,actor,data,trace));
+      });
+    }
+
+    // NQT V1.6.1: local Development pilot only; no new legacy login or stock writes.
+    if (config.key === 'niche-of-truth' && ['quran-register','quran-summary','quran-requests','quran-pending'].includes(route ?? '')) {
+      if (!localOtpOptional()) throw new HttpError(503, 'quran_pilot_unavailable');
+      const permission = route === 'quran-register' ? 'Q03' : route === 'quran-summary' ? 'Q01' : route === 'quran-pending' ? 'Q09' : 'Q02';
+      if (route === 'quran-register') {
+        const data = await input(request, quranRegistration);
+        return transaction(async tx => {
+          await lockApp(tx, app);
+          const row = await accessFor(tx, app, actor, permission, data.district);
+          if (!await allowRate(tx, `quran:register:${app}:${row.id}`, 600, 30)) throw new HttpError(429, 'try_again_later');
+          const existing = await one(tx, `SELECT 1 FROM public.recipients r JOIN public.quran_requests q ON q.recipient_id=r.id
+            WHERE (r.normalized_phone=$1 OR regexp_replace(r.phone, '[^0-9]', '', 'g')=$1)
+            AND lower(trim(r.full_name))=lower($2) AND lower(trim(r.district))=lower($3) AND q.status<>'CANCELLED' LIMIT 1`,
+            [data.phone.slice(1), data.fullName, data.district]);
+          if (existing) throw new HttpError(409, 'quran_duplicate');
+          const recipient = await one<{id:string}>(tx, `INSERT INTO public.recipients(full_name,gender,district,area,address,phone,normalized_phone)
+            VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [data.fullName,data.gender ?? null,data.district,data.area,data.address ?? null,data.phone,data.phone.slice(1)]);
+          if (!recipient) throw new HttpError(503, 'service_unavailable');
+          const created = await one<{id:string;public_reference:string;status:string}>(tx, `INSERT INTO public.quran_requests(recipient_id,requester_name,requester_phone,for_friend,consent_recorded_at,method,status)
+            VALUES($1,$2,$3,$4,now(),'STOCKIST','SUBMITTED') RETURNING id,public_reference,status`,
+            [recipient.id,data.forFriend ? data.requesterName : data.fullName,data.forFriend ? data.requesterPhone : data.phone,data.forFriend]);
+          if (!created) throw new HttpError(503, 'service_unavailable');
+          // UAM audit provides authenticated attribution without fabricating a legacy staff identity.
+          await audit(tx, app, trace, row.id, 'quran_request_registered', undefined, { request_id: created.id, source: 'assisted', district: data.district });
+          return json({ reference: created.public_reference, status: created.status }, 201);
+        });
+      }
+      const data = await input(request, quranRead);
+      return transaction(async tx => {
+        await lockApp(tx, app);
+        const row = await accessFor(tx, app, actor, permission, null);
+        const scope = row.role === 'SUPER_ADMIN' ? '*' : row.scope;
+        if (scope !== '*' && !quranDistricts.includes(scope)) throw new HttpError(403, 'forbidden');
+        if (route === 'quran-summary') {
+          const counts = (await tx.query(`SELECT q.status::text AS status, count(*)::int AS total FROM public.quran_requests q
+            JOIN public.recipients r ON r.id=q.recipient_id WHERE ($1='*' OR lower(trim(r.district))=lower($1)) GROUP BY q.status ORDER BY q.status`, [scope])).rows;
+          return json({ counts });
+        }
+        // Q11 is separate: never disclose telephone numbers just because Q02/Q09 is granted.
+        const contact = permits(row, 'Q11', row.scope);
+        const items = (await tx.query(`SELECT q.id,q.public_reference,q.status::text AS status,q.method::text AS method,q.created_at,
+          r.full_name,r.district,r.area,CASE WHEN $3::boolean THEN r.phone ELSE NULL END AS phone
+          FROM public.quran_requests q JOIN public.recipients r ON r.id=q.recipient_id
+          WHERE ($1='*' OR lower(trim(r.district))=lower($1)) AND (NOT $2::boolean OR q.status IN ('ASSIGNED','CONTACTED','AWAITING_COLLECTION'))
+          AND ($4::text='' OR q.public_reference=$4) ORDER BY q.created_at DESC,q.id LIMIT 101`,
+          [scope,route==='quran-pending',contact,data.reference ?? ''])).rows;
+        return json({ items: items.slice(0,100), truncated: items.length>100 });
+      });
+    }
 
     if (route === 'status') {
       const row = await member(db, app, actor);
-      return json({ registered: !!row, emailVerified: actor.emailVerified, emailBound: row?.emailVerified ?? false,
+      return json({ registered: !!row, name: actor.name, email: actor.email, emailVerified: actor.emailVerified, emailBound: row?.emailBound ?? false, otpRequired: !localOtpOptional(),
         mobileVerified: row?.mobileVerified ?? false, state: row?.state, role: row?.role, active: !!row && active(row),
         permissions: row?.permissions ?? [], stepUp: !!row && privileged(row.role) && await elevated(db, app, actor, row) });
     }
 
     if (route === 'register') {
-      if (!actor.emailVerified) throw new HttpError(403, 'email_verification_required');
+      if (!actor.emailVerified && !localOtpOptional()) throw new HttpError(403, 'email_verification_required');
       const data = await input(request, registrationSchema(config));
       const destination = phone.safeParse(data.fields[config.contactField]);
       if (!destination.success) throw new HttpError(400, 'invalid_input');
@@ -137,6 +261,7 @@ export function uamEndpoint(config: AppConfig) {
         let proposal: Role | null = null;
         let inviteId: string | undefined;
         if (token) {
+          if (!actor.emailVerified) throw new HttpError(403, 'email_verification_required');
           const id = verifiedInvite(app, token);
           const invite = await one<{ id: string; role: Role; scope: string }>(tx, `SELECT id, role, scope FROM uam.invitations
             WHERE app_key=$1 AND id=$2 AND email=$3 AND redeemed_at IS NULL AND expires_at>now() FOR UPDATE`, [app, id, actor.email]);
@@ -158,6 +283,7 @@ export function uamEndpoint(config: AppConfig) {
     }
 
     if (route === 'send-code' || route === 'check-code') {
+      if (localOtpOptional()) throw new HttpError(403, 'verification_unavailable');
       const data = route === 'send-code' ? await input(request, verification) : await input(request, check);
       const provider = sms();
       const row = await current(db, app, actor);
@@ -211,7 +337,7 @@ export function uamEndpoint(config: AppConfig) {
         ($3 OR (assigned_role IS NULL OR assigned_role NOT IN ('ADMIN','SUPER_ADMIN')) AND proposed_role IS DISTINCT FROM 'ADMIN')
         ORDER BY (state='PENDING') DESC, created_at DESC, id LIMIT 100`, [app, row.scope, row.role === 'SUPER_ADMIN', config.displayNameField]);
       const grid = row.role === 'SUPER_ADMIN' ? (await db.query('SELECT role, permission FROM uam.role_permissions WHERE app_key=$1 ORDER BY role,permission', [app])).rows : [];
-      return json({ members: result.rows, grid });
+      return json({ members: result.rows, grid, otpRequired: !localOtpOptional() });
     }
 
     if (route === 'member-detail') {
@@ -279,7 +405,7 @@ export function uamEndpoint(config: AppConfig) {
           if (!config.scopes.includes(data.scope) || (data.role === 'SUPER_ADMIN' && data.scope !== appScope)) throw new HttpError(400, 'invalid_scope');
           if (!canManage(row, permission, data.scope, data.role)) throw new HttpError(403, 'forbidden');
           if (operation === 'approve' && target.state === 'ACTIVE' && target.assigned_role === data.role && target.scope === data.scope) return;
-          if ((operation === 'approve' ? target.state !== 'PENDING' : target.state !== 'ACTIVE') || !target.mobile_verified_at) throw new HttpError(409, 'invalid_transition');
+          if ((operation === 'approve' ? target.state !== 'PENDING' : target.state !== 'ACTIVE') || (!target.mobile_verified_at && !localOtpOptional())) throw new HttpError(409, 'invalid_transition');
           await tx.query(`UPDATE uam.members SET state='ACTIVE', assigned_role=$3, scope=$4, approved_at=now(), approved_by=$5,
             security_version=security_version+1, updated_at=now() WHERE app_key=$1 AND id=$2`, [app, target.id, data.role, data.scope, row.id]);
         } else {

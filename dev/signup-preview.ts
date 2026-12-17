@@ -13,7 +13,7 @@ export function signupPreview() {
     throw new Error('Signup preview requires the local UAM server.');
   }
 
-  const accounts = new Map<string, { salt: Buffer; hash: Buffer; registered: boolean; session?: string }>();
+  const accounts = new Map<string, { name: string; salt: Buffer; hash: Buffer; registered: boolean; session?: string }>();
   const sessions = new Map<string, string>();
   const cookie = (value: string) => new Headers({ 'Set-Cookie': `${cookieName}=${value}; HttpOnly; Secure; SameSite=Strict; Path=/${value ? '' : '; Max-Age=0'}` });
   const session = (request: Request) => request.headers.get('cookie')?.split(';').map(value => value.trim())
@@ -27,7 +27,7 @@ export function signupPreview() {
         if (accounts.has(data.email)) throw new HttpError(409, 'auth_request_failed');
         if (accounts.size >= 25) throw new HttpError(429, 'try_again_later');
         const salt = randomBytes(16);
-        accounts.set(data.email, { salt, hash: scryptSync(data.password, salt, 32), registered: false });
+        accounts.set(data.email, { name: data.name, salt, hash: scryptSync(data.password, salt, 32), registered: false });
         return json({ ok: true, signupPreview: true });
       }
       case 'sign-in': {
@@ -56,7 +56,7 @@ export function signupPreview() {
     const account = accounts.get(sessions.get(session(request)) ?? '');
     if (route === 'status' && !account) return json({ authenticated: false, signupPreview: true });
     if (!account) throw new HttpError(401, 'sign_in_required');
-    if (route === 'status') return json({ registered: account.registered, state: account.registered ? 'PENDING' : undefined,
+    if (route === 'status') return json({ name: account.name, email: sessions.get(session(request)), registered: account.registered, state: account.registered ? 'PENDING' : undefined,
       emailVerified: false, emailBound: false, mobileVerified: false, active: false, permissions: [], stepUp: false, signupPreview: true });
     if (route !== 'register') throw new HttpError(403, 'forbidden');
     await input(request, registrationSchema(appConfig));
