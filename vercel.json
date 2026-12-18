@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "npm run build",
+  "buildCommand": "node bundle-pilot.mjs && npm run build",
   "outputDirectory": "apps/uam-web/dist",
   "headers": [
     {
