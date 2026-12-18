@@ -103,12 +103,24 @@ function subjectScope(config: AppConfig, fields: Record<string, string | number 
   return typeof requested === 'string' && requested !== appScope && config.scopes.includes(requested) ? requested : 'unassigned';
 }
 
+async function saveTopic(tx:Db,id:string,data:{topic?:string;topicText?:string}) {
+  if(!data.topic)return;
+  const result=await tx.query(`INSERT INTO uam.request_topics(request_id,topic,custom_text)
+    SELECT $1,code,$3 FROM uam.learning_topics WHERE code=$2 AND enabled`,[id,data.topic,data.topicText??null]);
+  if(result.rowCount!==1)throw new HttpError(400,'invalid_topic');
+}
+
 export function uamEndpoint(config: AppConfig) {
   const app = config.key;
   return endpoint(async (request, trace) => {
     const route = action(request);
-    guard(request, ['status','admin','audit'].includes(route ?? '') ? 'GET' : 'POST');
+    guard(request, ['status','admin','audit','learning-topics'].includes(route ?? '') ? 'GET' : 'POST');
     assertReady(config.noticeVersion);
+    if (app === 'niche-of-truth' && route === 'learning-topics') {
+      if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503,'quran_pilot_unavailable');
+      const topics = await database().query('SELECT code,label FROM uam.learning_topics WHERE enabled ORDER BY position,code');
+      return json({topics:topics.rows});
+    }
     // Anonymous intake only: never grants membership, assignment, or stock access.
     if (app === 'niche-of-truth' && route === 'public-quran-register') {
       if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503, 'quran_pilot_unavailable');
@@ -127,8 +139,8 @@ export function uamEndpoint(config: AppConfig) {
         await lockApp(tx, app);
         const existing = await one(tx, `SELECT 1 FROM public.recipients r JOIN public.quran_requests q ON q.recipient_id=r.id
           WHERE (r.normalized_phone=$1 OR regexp_replace(r.phone, '[^0-9]', '', 'g')=$1)
-          AND lower(trim(r.full_name))=lower($2) AND lower(trim(r.district))=lower($3) AND q.status<>'CANCELLED' LIMIT 1`,
-          [data.phone.slice(1), data.fullName, data.district]);
+          AND q.status<>'CANCELLED' LIMIT 1`,
+          [data.phone.slice(1)]);
         // Do not expose an existing recipient's reference or details to an anonymous caller.
         if (existing) return json({ accepted: true }, 202);
         const recipient = await one<{id:string}>(tx, `INSERT INTO public.recipients(full_name,gender,district,area,address,phone,normalized_phone)
@@ -138,6 +150,7 @@ export function uamEndpoint(config: AppConfig) {
           VALUES($1,$2,$3,$4,now(),'STOCKIST','SUBMITTED') RETURNING id,public_reference`,
           [recipient.id,data.forFriend ? data.requesterName : data.fullName,data.forFriend ? data.requesterPhone : data.phone,data.forFriend]);
         if (!created) throw new HttpError(503, 'service_unavailable');
+          await saveTopic(tx,created.id,data);
         await tx.query('INSERT INTO uam.audit_events(app_key, trace_id, action, details) VALUES ($1,$2,$3,$4)',
           [app,trace,'quran_request_registered',JSON.stringify({request_id:created.id,source:'public',district:data.district})]);
         added=true;
@@ -211,8 +224,8 @@ export function uamEndpoint(config: AppConfig) {
           if (!await allowRate(tx, `quran:register:${app}:${row.id}`, 600, 30)) throw new HttpError(429, 'try_again_later');
           const existing = await one(tx, `SELECT 1 FROM public.recipients r JOIN public.quran_requests q ON q.recipient_id=r.id
             WHERE (r.normalized_phone=$1 OR regexp_replace(r.phone, '[^0-9]', '', 'g')=$1)
-            AND lower(trim(r.full_name))=lower($2) AND lower(trim(r.district))=lower($3) AND q.status<>'CANCELLED' LIMIT 1`,
-            [data.phone.slice(1), data.fullName, data.district]);
+            AND q.status<>'CANCELLED' LIMIT 1`,
+            [data.phone.slice(1)]);
           if (existing) throw new HttpError(409, 'quran_duplicate');
           const recipient = await one<{id:string}>(tx, `INSERT INTO public.recipients(full_name,gender,district,area,address,phone,normalized_phone)
             VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [data.fullName,data.gender ?? null,data.district,data.area,data.address ?? null,data.phone,data.phone.slice(1)]);
@@ -221,6 +234,7 @@ export function uamEndpoint(config: AppConfig) {
             VALUES($1,$2,$3,$4,now(),'STOCKIST','SUBMITTED') RETURNING id,public_reference,status`,
             [recipient.id,data.forFriend ? data.requesterName : data.fullName,data.forFriend ? data.requesterPhone : data.phone,data.forFriend]);
           if (!created) throw new HttpError(503, 'service_unavailable');
+          await saveTopic(tx,created.id,data);
           // UAM audit provides authenticated attribution without fabricating a legacy staff identity.
           await audit(tx, app, trace, row.id, 'quran_request_registered', undefined, { request_id: created.id, source: 'assisted', district: data.district });
           return json({ reference: created.public_reference, status: created.status }, 201);
@@ -242,7 +256,9 @@ export function uamEndpoint(config: AppConfig) {
         // Q11 is separate: never disclose telephone numbers just because Q02/Q09 is granted.
         const contact = permits(row, 'Q11', row.scope);
         const items = (await tx.query(`SELECT q.id,q.public_reference,q.status::text AS status,q.method::text AS method,q.created_at,
-          r.full_name,r.district,r.area,CASE WHEN $3::boolean THEN r.phone ELSE NULL END AS phone
+          r.full_name,r.district,r.area,CASE WHEN $3::boolean THEN
+            (SELECT coalesce(rt.custom_text,lt.label) FROM uam.request_topics rt JOIN uam.learning_topics lt ON lt.code=rt.topic WHERE rt.request_id=q.id::text)
+            ELSE NULL END AS learning,CASE WHEN $3::boolean THEN r.phone ELSE NULL END AS phone
           FROM public.quran_requests q JOIN public.recipients r ON r.id=q.recipient_id
           WHERE ($1='*' OR lower(trim(r.district))=lower($1)) AND (NOT $2::boolean OR q.status IN ('ASSIGNED','CONTACTED','AWAITING_COLLECTION'))
           AND ($4::text='' OR q.public_reference=$4) ORDER BY q.created_at DESC,q.id LIMIT 101`,

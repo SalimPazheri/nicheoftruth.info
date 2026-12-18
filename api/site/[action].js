@@ -141,7 +141,7 @@ function endpoint$1(handler) {
 			if (process.env.VERCEL || process.env.VERCEL_ENV) {
 				if (!hostedPilot() || new URL(request.url).origin !== appOrigin()) throw new HttpError(503, "pilot_configuration_required");
 				const path = new URL(request.url).pathname;
-				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(alerts|status|register|admin|member-detail|member-change|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
+				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(learning-topics|alerts|status|register|admin|member-detail|member-change|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
 			}
 			return await handler(request, trace);
 		} catch (error) {
@@ -287,6 +287,8 @@ const quranDistricts = [
 ];
 const contact = z.string().transform((s) => s.replace(/[\s()-]/g, "")).pipe(phone);
 const quranRegistration = z.strictObject({
+	topic: z.string().regex(/^[a-z0-9_-]{1,40}$/).optional(),
+	topicText: z.string().trim().min(1).max(200).optional(),
 	fullName: z.string().trim().min(2).max(160),
 	phone: contact,
 	district: z.string().refine((s) => quranDistricts.includes(s)),
@@ -302,7 +304,7 @@ const quranRegistration = z.strictObject({
 	requesterName: z.string().trim().min(2).max(160).optional(),
 	requesterPhone: contact.optional(),
 	consent: z.literal(true)
-}).refine((d) => !d.forFriend || !!d.requesterName && !!d.requesterPhone, "Requester details required");
+}).refine((d) => d.topic === "others" === !!d.topicText, "Specify your topic only for Others").refine((d) => !d.forFriend || !!d.requesterName && !!d.requesterPhone, "Requester details required");
 z.strictObject({ reference: z.string().trim().max(100).optional() });
 // packages/uam-neon/quran-operations.ts
 const text$2 = (n) => z.string().trim().min(1).max(n);

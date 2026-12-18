@@ -8,12 +8,41 @@ export const quranMenus: {id:QuranView;permission:string;title:string;icon:strin
   {id:'quran-register',permission:'Q03',title:'Register Quran Request',icon:'＋'},
   {id:'quran-pending',permission:'Q09',title:'Pending Deliveries',icon:'◷'},
 ];
-const errors: Record<string,string> = { quran_duplicate:'A matching request already exists. Ask an administrator to review it.', quran_pilot_unavailable:'Quran pilot is available only in the configured local Development environment.' };
+const errors: Record<string,string> = { invalid_topic:'Please refresh the topic list or leave the topic blank.', quran_duplicate:'A request already exists for this mobile number. No second request was created.', quran_pilot_unavailable:'Quran pilot is available only in the configured local Development environment.' };
 function explain(e:unknown) { return e instanceof Error && errors[e.message] || message(e); }
-type Item = {id:string;public_reference:string;status:string;method:string;full_name:string;district:string;area:string;phone:string|null};
+type Item = {id:string;public_reference:string;status:string;method:string;full_name:string;district:string;area:string;phone:string|null;learning?:string|null};
 type Result = {counts?:{status:string;total:number}[];items?:Item[];truncated?:boolean};
+function LearningTopic(){
+  const [topics,setTopics]=useState<{code:string;label:string}[]>();
+  const [selected,select]=useState('');
+  const [retry,reload]=useState(0);
+  useEffect(()=>{
+    let live=true;
+    api<{topics:{code:string;label:string}[]}>('uam','learning-topics').then(r=>{if(live)setTopics(r.topics)}).catch(()=>{if(live)setTopics([])});
+    return ()=>{live=false};
+  },[retry]);
+  return <><label className="wide">I would like to learn more about
+    <select name="topic" value={selected} disabled={!topics?.length} onChange={e=>select(e.target.value)}>
+      <option value="">{!topics?'Loading topics…':topics.length?'Select a topic (optional)':'Topics unavailable'}</option>
+      {topics?.map(t=><option key={t.code} value={t.code}>{t.label}</option>)}
+    </select></label>
+    {topics?.length===0&&<button type="button" className="subtle" onClick={()=>{setTopics(undefined);reload(r=>r+1)}}>Retry topics</button>}
+    {selected==='others'&&<label className="wide">What would you like to learn about?
+      <input name="topicText" required maxLength={200} pattern=".*\S.*" placeholder="Type your topic"/></label>}</>;
+}
+function Receipt({reference,done}:{reference:string;done:()=>void}){
+  const ref=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{const el=ref.current!;el.showModal();return ()=>el.close()},[]);
+  return <dialog ref={ref} className="nqt-receipt" aria-labelledby="nqt-confirm" onCancel={e=>{e.preventDefault();done()}}>
+    <h2 id="nqt-confirm">Quran request received</h2>
+    {reference==='accepted'?<p>Thank you. We received your submission. If this number already has a request, we keep the original. This pilot does not arrange deliveries.</p>:<p>Request saved. Your reference is <strong>{reference}</strong>.</p>}
+    <button type="button" onClick={done}>OK</button>
+  </dialog>;
+}
+
 export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicIntake?:boolean}) {
   const [busy,setBusy]=useState(false), [error,setError]=useState(''), [result,setResult]=useState<Result>(), [friend,setFriend]=useState(false), [saved,setSaved]=useState(''), [query,setQuery]=useState('');
+  const [showReceipt,show]=useState(false);
   const lastRef=useRef('');
   async function load(ref='') { lastRef.current=ref;setBusy(true);setError('');setResult(undefined); try {setResult(await api<Result>('uam',view,{reference:ref.trim()}));}catch(e){setError(explain(e));}finally{setBusy(false);} }
   useEffect(()=>{
@@ -36,18 +65,23 @@ export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicInta
   },[view,busy]);
   return <section className={publicIntake?"nqt-quran nqt-public-intake":"nqt-quran"} aria-label="Quran Distribution"><h1>{publicIntake?'Request a Free Quran':quranMenus.find(m=>m.id===view)?.title}</h1>{publicIntake&&<p>Free Quran (with Malayalam Context Translation)</p>}
     {view==='quran-register' ? <>
+      {showReceipt&&saved&&<Receipt reference={saved} done={()=>show(false)}/>}
       {saved ? <div className="nqt-quran-result" role="status"><h2>Request received</h2>{publicIntake?<p>Test request received. No delivery will be arranged.</p>:<><p>Reference: <strong>{saved}</strong></p><p>Awaiting assignment. No stock has been deducted.</p></>}<button onClick={()=>{setSaved('');setFriend(false);}}>Register another request</button></div> :
-      <form className="fields nqt-quran-form" onSubmit={async e=>{e.preventDefault();if(busy)return;const f=new FormData(e.currentTarget);setBusy(true);setError('');try{const response=await api<{reference?:string;accepted?:boolean}>('uam',publicIntake?'public-quran-register':view,{fullName:f.get('fullName'),phone:String(f.get('country'))+String(f.get('phone')).trim(),district:f.get('district'),area:f.get('area'),gender:f.get('gender')||undefined,address:f.get('address')||undefined,forFriend:friend,requesterName:friend?f.get('requesterName'):undefined,requesterPhone:friend?f.get('requesterPhone'):undefined,consent:f.get('consent')==='on'});setSaved(publicIntake&&response.accepted?'accepted':response.reference??'');}catch(err){setError(explain(err));}finally{setBusy(false);}}}>
+      <form className="fields nqt-quran-form" onSubmit={async e=>{e.preventDefault();if(busy)return;const f=new FormData(e.currentTarget);
+        const raw=String(f.get('phone')??'').replace(/[\s()-]/g,'');
+        const mobile=raw.startsWith('+')?raw:String(f.get('country'))+raw;
+        if(!/^\+[1-9]\d{7,14}$/.test(mobile)){setError('Enter a mobile number with a country code, for example +91 9876543210.');return}
+        setBusy(true);setError('');try{const response=await api<{reference?:string;accepted?:boolean}>('uam',publicIntake?'public-quran-register':view,{fullName:f.get('fullName'),phone:mobile,topic:f.get('topic')||undefined,topicText:f.get('topicText')||undefined,district:f.get('district'),area:f.get('area'),gender:f.get('gender')||undefined,address:f.get('address')||undefined,forFriend:friend,requesterName:friend?f.get('requesterName'):undefined,requesterPhone:friend?f.get('requesterPhone'):undefined,consent:f.get('consent')==='on'});setSaved(publicIntake&&response.accepted?'accepted':response.reference??'');show(true);}catch(err){setError(explain(err));}finally{setBusy(false);}}}>
         <label className="wide">Recipient name<input name="fullName" placeholder="Enter recipient name" required minLength={2} maxLength={160} autoComplete="off" /></label>
-        <label className="wide">Mobile / WhatsApp<span className="nqt-phone"><select name="country" aria-label="Country code" defaultValue="+91">{['+91','+971','+973','+966','+968','+974','+965'].map(v=><option key={v}>{v}</option>)}</select><input name="phone" required type="tel" inputMode="tel" placeholder="Mobile number" maxLength={18}/></span></label>
+        <label className="wide">Mobile / WhatsApp *<span className="nqt-phone"><select name="country" aria-label="Country code" defaultValue="+91">{['+91','+971','+973','+966','+968','+974','+965'].map(v=><option key={v}>{v}</option>)}</select><input name="phone" required type="tel" inputMode="tel" autoComplete="tel" placeholder="Mobile number *" maxLength={30}/></span></label>
         <label>Location<input name="area" placeholder="Town / locality" required maxLength={150}/></label><label>District<select name="district" defaultValue="" required><option value="" disabled>Select</option>{districts.filter(d=>d!=='Other').map(d=><option key={d}>{d}</option>)}</select></label>
-        <details className="wide nqt-optional"><summary>Additional details (optional)</summary><div className="nqt-optional-fields">
+        <details className="wide nqt-optional"><summary>Additional details (optional)</summary><div className="nqt-optional-fields"><LearningTopic/>
         <label className="wide">Address (optional)<input name="address" placeholder="Address (if needed)" maxLength={500}/></label>
         <label>Gender (optional)<select name="gender" defaultValue=""><option value="">Not specified</option>{['Male','Female','Other','Prefer not to say'].map(g=><option key={g}>{g}</option>)}</select></label>
         </div></details>
         <label className="check wide"><input type="checkbox" checked={friend} onChange={e=>setFriend(e.target.checked)}/> For another person</label>
         {friend&&<><label>Requester name<input name="requesterName" required minLength={2} maxLength={160}/></label><label>Requester phone (+country code)<input name="requesterPhone" required type="tel"/></label></>}
-        <label className="check wide"><input name="consent" type="checkbox" required/> Recipient has agreed to the use of these details for Quran delivery.</label>
+        <label className="check wide"><input name="consent" type="checkbox" required/> Recipient agrees to use these details for Quran delivery and any optional learning request.</label>
         <button className="wide" disabled={busy}>{busy?'Submitting…':publicIntake?'Submit Request':'Submit Quran Request'}</button>
       </form>}
     </> : <>
@@ -55,6 +89,6 @@ export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicInta
       {view==='quran-summary'&&<button className="subtle" disabled={busy} onClick={()=>void load()}>Refresh</button>}
       {busy&&<p role="status">Loading…</p>}
       {result?.counts&&<div className="nqt-stats">{result.counts.map(c=><div className="nqt-stat" key={c.status}><strong>{c.total}</strong>{c.status.replaceAll('_',' ')}</div>)}{!result.counts.length&&<p>No requests in your scope.</p>}</div>}
-      {result?.items&&<div className="rows">{result.items.map(r=><article className="nqt-quran-row" key={r.id}><strong>{r.full_name}</strong><p>{r.public_reference} · {r.status.replaceAll('_',' ')}</p><p>{r.area}, {r.district} · {r.method.replaceAll('_',' ')}</p>{r.phone&&<a href={'tel:'+r.phone.replace(/[^+0-9]/g,'')}>{r.phone}</a>}</article>)}{!result.items.length&&<p>No matching requests in your scope.</p>}{result.truncated&&<p>Showing latest 100. Use the exact reference to find older requests.</p>}</div>}
+      {result?.items&&<div className="rows">{result.items.map(r=><article className="nqt-quran-row" key={r.id}><strong>{r.full_name}</strong><p>{r.public_reference} · {r.status.replaceAll('_',' ')}</p><p>{r.area}, {r.district} · {r.method.replaceAll('_',' ')}</p>{r.learning&&<p>Learning interest: {r.learning}</p>}{r.phone&&<a href={'tel:'+r.phone.replace(/[^+0-9]/g,'')}>{r.phone}</a>}</article>)}{!result.items.length&&<p>No matching requests in your scope.</p>}{result.truncated&&<p>Showing latest 100. Use the exact reference to find older requests.</p>}</div>}
     </>}{error&&<p className="error" role="alert">{error}</p>}</section>;
 }

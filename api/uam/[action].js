@@ -675,7 +675,7 @@ function endpoint$1(handler) {
 			if (process.env.VERCEL || process.env.VERCEL_ENV) {
 				if (!hostedPilot() || new URL(request.url).origin !== appOrigin()) throw new HttpError(503, "pilot_configuration_required");
 				const path = new URL(request.url).pathname;
-				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(alerts|status|register|admin|member-detail|member-change|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
+				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(learning-topics|alerts|status|register|admin|member-detail|member-change|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
 			}
 			return await handler(request, trace);
 		} catch (error) {
@@ -905,6 +905,8 @@ const quranDistricts = [
 ];
 const contact = z.string().transform((s) => s.replace(/[\s()-]/g, "")).pipe(phone);
 const quranRegistration = z.strictObject({
+	topic: z.string().regex(/^[a-z0-9_-]{1,40}$/).optional(),
+	topicText: z.string().trim().min(1).max(200).optional(),
 	fullName: z.string().trim().min(2).max(160),
 	phone: contact,
 	district: z.string().refine((s) => quranDistricts.includes(s)),
@@ -920,7 +922,7 @@ const quranRegistration = z.strictObject({
 	requesterName: z.string().trim().min(2).max(160).optional(),
 	requesterPhone: contact.optional(),
 	consent: z.literal(true)
-}).refine((d) => !d.forFriend || !!d.requesterName && !!d.requesterPhone, "Requester details required");
+}).refine((d) => d.topic === "others" === !!d.topicText, "Specify your topic only for Others").refine((d) => !d.forFriend || !!d.requesterName && !!d.requesterPhone, "Requester details required");
 const quranRead = z.strictObject({ reference: z.string().trim().max(100).optional() });
 // packages/uam-neon/quran-operations.ts
 const text$1 = (n) => z.string().trim().min(1).max(n);
@@ -1966,6 +1968,15 @@ function subjectScope(config, fields) {
 	const requested = config.scopeField && fields[config.scopeField];
 	return typeof requested === "string" && requested !== "*" && config.scopes.includes(requested) ? requested : "unassigned";
 }
+async function saveTopic(tx, id, data) {
+	if (!data.topic) return;
+	if ((await tx.query(`INSERT INTO uam.request_topics(request_id,topic,custom_text)
+    SELECT $1,code,$3 FROM uam.learning_topics WHERE code=$2 AND enabled`, [
+		id,
+		data.topic,
+		data.topicText ?? null
+	])).rowCount !== 1) throw new HttpError(400, "invalid_topic");
+}
 function uamEndpoint(config) {
 	const app = config.key;
 	return endpoint$1(async (request, trace) => {
@@ -1973,9 +1984,14 @@ function uamEndpoint(config) {
 		guard(request, [
 			"status",
 			"admin",
-			"audit"
+			"audit",
+			"learning-topics"
 		].includes(route ?? "") ? "GET" : "POST");
 		assertReady(config.noticeVersion);
+		if (app === "niche-of-truth" && route === "learning-topics") {
+			if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503, "quran_pilot_unavailable");
+			return json({ topics: (await database().query("SELECT code,label FROM uam.learning_topics WHERE enabled ORDER BY position,code")).rows });
+		}
 		if (app === "niche-of-truth" && route === "public-quran-register") {
 			if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503, "quran_pilot_unavailable");
 			const data = await input(request, quranRegistration);
@@ -1989,11 +2005,7 @@ function uamEndpoint(config) {
 				await lockApp(tx, app);
 				if (await one(tx, `SELECT 1 FROM public.recipients r JOIN public.quran_requests q ON q.recipient_id=r.id
           WHERE (r.normalized_phone=$1 OR regexp_replace(r.phone, '[^0-9]', '', 'g')=$1)
-          AND lower(trim(r.full_name))=lower($2) AND lower(trim(r.district))=lower($3) AND q.status<>'CANCELLED' LIMIT 1`, [
-					data.phone.slice(1),
-					data.fullName,
-					data.district
-				])) return json({ accepted: true }, 202);
+          AND q.status<>'CANCELLED' LIMIT 1`, [data.phone.slice(1)])) return json({ accepted: true }, 202);
 				const recipient = await one(tx, `INSERT INTO public.recipients(full_name,gender,district,area,address,phone,normalized_phone)
           VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [
 					data.fullName,
@@ -2013,6 +2025,7 @@ function uamEndpoint(config) {
 					data.forFriend
 				]);
 				if (!created) throw new HttpError(503, "service_unavailable");
+				await saveTopic(tx, created.id, data);
 				await tx.query("INSERT INTO uam.audit_events(app_key, trace_id, action, details) VALUES ($1,$2,$3,$4)", [
 					app,
 					trace,
@@ -2094,11 +2107,7 @@ function uamEndpoint(config) {
 					if (!await allowRate(tx, `quran:register:${app}:${row.id}`, 600, 30)) throw new HttpError(429, "try_again_later");
 					if (await one(tx, `SELECT 1 FROM public.recipients r JOIN public.quran_requests q ON q.recipient_id=r.id
             WHERE (r.normalized_phone=$1 OR regexp_replace(r.phone, '[^0-9]', '', 'g')=$1)
-            AND lower(trim(r.full_name))=lower($2) AND lower(trim(r.district))=lower($3) AND q.status<>'CANCELLED' LIMIT 1`, [
-						data.phone.slice(1),
-						data.fullName,
-						data.district
-					])) throw new HttpError(409, "quran_duplicate");
+            AND q.status<>'CANCELLED' LIMIT 1`, [data.phone.slice(1)])) throw new HttpError(409, "quran_duplicate");
 					const recipient = await one(tx, `INSERT INTO public.recipients(full_name,gender,district,area,address,phone,normalized_phone)
             VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [
 						data.fullName,
@@ -2118,6 +2127,7 @@ function uamEndpoint(config) {
 						data.forFriend
 					]);
 					if (!created) throw new HttpError(503, "service_unavailable");
+					await saveTopic(tx, created.id, data);
 					await audit(tx, app, trace, row.id, "quran_request_registered", void 0, {
 						request_id: created.id,
 						source: "assisted",
@@ -2141,7 +2151,9 @@ function uamEndpoint(config) {
             JOIN public.recipients r ON r.id=q.recipient_id WHERE ($1='*' OR lower(trim(r.district))=lower($1)) GROUP BY q.status ORDER BY q.status`, [scope])).rows });
 				const contact = permits(row, "Q11", row.scope);
 				const items = (await tx.query(`SELECT q.id,q.public_reference,q.status::text AS status,q.method::text AS method,q.created_at,
-          r.full_name,r.district,r.area,CASE WHEN $3::boolean THEN r.phone ELSE NULL END AS phone
+          r.full_name,r.district,r.area,CASE WHEN $3::boolean THEN
+            (SELECT coalesce(rt.custom_text,lt.label) FROM uam.request_topics rt JOIN uam.learning_topics lt ON lt.code=rt.topic WHERE rt.request_id=q.id::text)
+            ELSE NULL END AS learning,CASE WHEN $3::boolean THEN r.phone ELSE NULL END AS phone
           FROM public.quran_requests q JOIN public.recipients r ON r.id=q.recipient_id
           WHERE ($1='*' OR lower(trim(r.district))=lower($1)) AND (NOT $2::boolean OR q.status IN ('ASSIGNED','CONTACTED','AWAITING_COLLECTION'))
           AND ($4::text='' OR q.public_reference=$4) ORDER BY q.created_at DESC,q.id LIMIT 101`, [
