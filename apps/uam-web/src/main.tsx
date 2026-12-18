@@ -44,6 +44,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       const result = await api<Status | SignedOutPreview>('uam', 'status');
       setIsSignupPreview(result.signupPreview === true);
       setOtpRequired(result.otpRequired !== false);
+      if (staffPilot && !('authenticated' in result)) setNotice('');
       setStatus('authenticated' in result ? null : result);
     }
     catch (fault) {
@@ -83,8 +84,9 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     }
     if (authMode === 'sign-up') {
       const result = await api<{ signupPreview?: boolean }>('auth', authMode, { email, password, name: data.get('name') });
-      setNotice(result.signupPreview ? 'Local test account created. Sign in to continue.' : (otpRequired ? 'Account created. Verify your email with a link or code before continuing.' : 'Account created. Sign in to complete your access request.'));
+      setNotice(result.signupPreview ? 'Local test account created. Sign in to continue.' : (staffPilot ? 'Account created. Sign in to verify your email and request team access.' : otpRequired ? 'Account created. Verify your email with a link or code before continuing.' : 'Account created. Sign in to complete your access request.'));
       setMode('sign-in');
+      if (staffPilot) await refresh();
     } else if (authMode === 'forgot-password') {
       await api('auth', authMode, { email });
       setNotice('If this address has an account, a reset link will arrive shortly.');
@@ -119,7 +121,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       }
     });
   }}>
-    <label>{t('Email address')}<input name="email" type="email" autoComplete="email" required /></label>
+    <label>{t('Email address')}<input name="email" defaultValue={status?.email} readOnly={!!status?.email} type="email" autoComplete="email" required /></label>
     <button className="subtle" type="submit" value="send-code" formNoValidate disabled={busy}>{t('Send email code')}</button>
     <label>{t('Verification code')}<input name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{4,10}" required /></label>
     <button type="submit" disabled={busy}>{t('Verify code')}</button>
@@ -130,7 +132,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
   const canViewSite = privileged || status?.permissions.some(permission => ['feedback.read','guides.read','guides.manage'].includes(permission));
   if (status === undefined) content = <p role="status">{t("Checking your session…")}</p>;
   else if (!status && publicHome && !isSignupPreview && authMode === 'sign-in') {
-    content = <><QuranScreen view="quran-register" publicIntake/><div className="actions nqt-public-actions"><button className="subtle" onClick={()=>{setPublicHome(false);setError('');}}>Sign In</button>{!staffPilot && <div className="nqt-public-signup"><span>Don't have an account?</span> <button type="button" className="subtle nqt-signup-link" onClick={()=>{setPublicHome(false);setMode('sign-up');setError('');}}>Sign up here</button></div>}</div></>;
+    content = <><QuranScreen view="quran-register" publicIntake/><div className="actions nqt-public-actions"><button className="subtle" onClick={()=>{setPublicHome(false);setError('');}}>Sign In</button>{<div className="nqt-public-signup"><span>Don't have an account?</span> <button type="button" className="subtle nqt-signup-link" onClick={()=>{setPublicHome(false);setMode('sign-up');setError('');}}>Sign up here</button></div>}</div></>;
   } else if (!status || authMode === 'reset-password') {
     const title: Record<Mode, string> = { 'sign-in': 'Sign in', 'sign-up': 'Sign up / Request access', 'forgot-password': 'Forgot password', 'reset-password': 'Choose a new password' };
     content = <>
@@ -145,17 +147,25 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       </form>
       <div className="actions">
         {authMode !== 'sign-in' && <button className="subtle" onClick={() => { setMode('sign-in'); setError(''); }}>{t("Back to sign in")}</button>}
+        {staffPilot && authMode === 'sign-in' && <>
+          <button className="subtle" onClick={()=>{setError('');setNotice('');setMode('forgot-password')}}>Forgot password?</button>
+          <div className="nqt-public-signup">Don't have an account? <button type="button" className="subtle nqt-signup-link" onClick={()=>{setError('');setNotice('');setMode('sign-up')}}>Sign up here</button></div>
+        </>}
         {staffPilot && authMode === 'sign-in' && <button className="subtle" onClick={()=>{setPublicHome(true);setError('');}}>Back to homepage</button>}
         {!staffPilot && authMode === 'sign-in' && <>{!isSignupPreview&&<button className="subtle" onClick={()=>{setPublicHome(true);setError('');}}>Request a free Quran</button>}<button className="subtle" onClick={() => setMode('sign-up')}>{t("Sign up / Request access")}</button>{!isSignupPreview && <button className="subtle" onClick={() => setMode('forgot-password')}>{t("Forgot password")}</button>}</>}
       </div>
-      {authMode === 'sign-in' && !isSignupPreview && otpRequired && <details><summary>{t("Resend verification email")}</summary><form className="fields" onSubmit={handle(async data => {
+      {authMode === 'sign-in' && !isSignupPreview && (staffPilot || otpRequired) && <details><summary>{t("Resend verification email")}</summary><form className="fields" onSubmit={handle(async data => {
         await api('auth', 'resend-email', { email: data.get('email') }); setNotice('If this address is eligible, a verification email will arrive shortly.');
       })}><label>{t("Email address")}<input name="email" type="email" autoComplete="email" required /></label><button disabled={busy}>{t("Send verification email")}</button></form></details>}
-      {authMode === 'sign-in' && !isSignupPreview && otpRequired && <details><summary>{t('Verify with an email code')}</summary>{emailCodeForm}</details>}
+      {authMode === 'sign-in' && !isSignupPreview && (staffPilot || otpRequired) && <details><summary>{t('Verify with an email code')}</summary>{emailCodeForm}</details>}
     </>;
-  } else if (!status.signupPreview && ((otpRequired && !status.emailVerified) || (status.registered && !status.emailBound))) {
+  } else if (!status.signupPreview && (((staffPilot || otpRequired) && !status.emailVerified) || (status.registered && !status.emailBound))) {
     content = <><h1>{t("Verify your email address")}</h1><p>{t("Your verified email must match your access request. Check your inbox or contact an administrator if your address has changed.")}</p>
-      {!status.emailVerified && emailCodeForm}
+      {!status.emailVerified && <>{emailCodeForm}
+      {staffPilot && <button className="subtle" disabled={busy} onClick={()=>void run(async()=>{
+        await api('auth','resend-email',{email:status.email});
+        setNotice('Check your inbox for a verification link.');
+      })}>Send verification link</button>}</>}
       <button className="subtle" onClick={() => void run(refresh)} disabled={busy}>{t("Check status")}</button></>;
   } else if (!status.registered) {
     content = <><h1>{t("Join us")}</h1><form className="fields grid nqt-join" onSubmit={handle(async (data, form) => {

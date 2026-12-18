@@ -56,7 +56,8 @@ function People({ role, permissions, section, pendingOnly }: Props) {
   const { busy, run, submit, status } = useActions();
   const superAdmin = role === 'SUPER_ADMIN';
   const can = (permission: string) => superAdmin || permissions.includes(permission);
-  const allowed = superAdmin ? roles : ordinaryRoles;
+  const pilotReview = location.hostname === 'freequran.nicheoftruth.info';
+  const allowed = superAdmin && !pilotReview ? roles : ordinaryRoles;
   async function load() {
     if (can('users.list')) {
       const result = await api<{ members: Member[]; grid: Grid[]; otpRequired?: boolean }>('uam', 'admin');
@@ -70,13 +71,13 @@ function People({ role, permissions, section, pendingOnly }: Props) {
       <div className="nqt-filters"><input aria-label="Search users" placeholder={t('Search name or scope')} value={search} onChange={e => setSearch(e.target.value)}/><select aria-label="Account status" value={filter} onChange={e => setFilter(e.target.value)}>{['ALL','PENDING','ACTIVE','SUSPENDED','REJECTED','DEACTIVATED'].map(v => <option key={v} value={v}>{v === 'ALL' ? t('All statuses') : t(v)}</option>)}</select><select aria-label="Role" value={roleFilter} onChange={e => setRoleFilter(e.target.value)}>{['ALL',...roles].map(v => <option key={v} value={v}>{v === 'ALL' ? t('All roles') : t(v)}</option>)}</select></div>
       <div className="rows nqt-people">{members.filter(m => (filter === 'ALL' || m.state === filter) && (roleFilter === 'ALL' || (m.assigned_role || m.proposed_role || m.requested_role) === roleFilter) && `${m.name} ${m.scope}`.toLowerCase().includes(search.toLowerCase())).map(member => <article key={member.id}>
         <strong>{member.name || t("Member")}</strong><p>{t(member.state)} · {member.scope} · {t(member.assigned_role || member.proposed_role || member.requested_role)}</p>
-        {can('users.profile.read') && <button className="subtle" disabled={busy} onClick={() => {
+        {(!pilotReview || member.state === 'PENDING') && can('users.profile.read') && <button className="subtle" disabled={busy} onClick={() => {
           if (detail?.id === member.id) setDetail(undefined);
           else void run(async () => setDetail({ id: member.id, ...await api<{ email: string; profile: Record<string, unknown> }>('uam', 'member-detail', { id: member.id }) }));
         }}>{t(detail?.id === member.id ? 'Hide application details' : 'View application details')}</button>}
         {detail?.id === member.id && <div className="nqt-review"><div className="nqt-review-heading"><strong>Niche of Truth / Darul Aman Safe Home</strong><h3>{t('Access application')}</h3><p>{member.name} · {t(member.state)}</p></div><dl className="nqt-review-grid"><div><dt>{t('Email')}</dt><dd>{detail.email}</dd></div>{Object.entries(appConfig.fields).map(([key, field]) => <div key={key}><dt>{t(field.label)}</dt><dd>{String(detail.profile[key] ?? '—')}</dd></div>)}<div><dt>{t('Requested role')}</dt><dd>{t(member.requested_role)}</dd></div></dl><button type="button" className="subtle nqt-print" onClick={() => window.print()}>{t('Print / Save as PDF')}</button></div>}
         {member.state === 'PENDING' && otpRequired && !member.mobile_verified && <p className="muted">{t("Mobile verification pending")}</p>}
-        {((member.state === 'PENDING' && (!otpRequired || member.mobile_verified) && can('users.approve')) || (member.state === 'ACTIVE' && member.assigned_role !== 'SUPER_ADMIN' && can('users.assign'))) &&
+        {((member.state === 'PENDING' && (!otpRequired || member.mobile_verified) && can('users.approve')) || (!pilotReview && member.state === 'ACTIVE' && member.assigned_role !== 'SUPER_ADMIN' && can('users.assign'))) &&
           <form className="fields grid" onSubmit={submit(async data => {
             await api('uam', 'member-change', { target: member.id, operation: member.state === 'PENDING' ? 'approve' : 'assign', role: data.get('role'), scope: data.get('scope') }); await load();
           }, 'Access updated.')}>
@@ -88,7 +89,7 @@ function People({ role, permissions, section, pendingOnly }: Props) {
           ['reject', 'PENDING', 'users.approve'], ['reopen', 'REJECTED', 'users.approve'], ['suspend', 'ACTIVE', 'users.lifecycle'],
           ['deactivate', 'ACTIVE', 'users.lifecycle'], ['deactivate', 'SUSPENDED', 'users.lifecycle'], ['reactivate', 'SUSPENDED', 'users.lifecycle'],
           ['reopen', 'DEACTIVATED', 'users.approve'],
-        ] as const).filter(([, state, permission]) => state === member.state && member.assigned_role !== 'SUPER_ADMIN' && can(permission)).map(([operation]) => (
+        ] as const).filter(([op, state, permission]) => (!pilotReview || op === 'reject') && state === member.state && member.assigned_role !== 'SUPER_ADMIN' && can(permission)).map(([operation]) => (
           <button key={operation} type="button" className="subtle" disabled={busy} onClick={() => {
             const label = t(operation[0].toUpperCase() + operation.slice(1));
             if (!window.confirm(`${label} · ${t('Confirm this account action?')}`)) return;
@@ -98,7 +99,7 @@ function People({ role, permissions, section, pendingOnly }: Props) {
       </article>)}</div>
       {busy && <p role="status">{t('Loading users…')}</p>}{!busy && loaded && !members.length && <p className="muted">{t('No members to display.')}</p>}
     </section>}
-    {(!section || section === 'users') && can('users.invite') && <section><h2>{t("Invite a user")}</h2><form className="fields grid" onSubmit={submit(async data => {
+    {(!section || section === 'users') && !pilotReview && can('users.invite') && <section><h2>{t("Invite a user")}</h2><form className="fields grid" onSubmit={submit(async data => {
       const fields = { email: data.get('email'), role: data.get('role'), scope: data.get('scope') };
       const key = JSON.stringify(fields);
       const id = invite?.key === key ? invite.id : crypto.randomUUID();

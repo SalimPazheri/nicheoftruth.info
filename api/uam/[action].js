@@ -673,7 +673,7 @@ function endpoint(handler) {
 			if (process.env.VERCEL || process.env.VERCEL_ENV) {
 				if (!hostedPilot() || new URL(request.url).origin !== appOrigin()) throw new HttpError(503, "pilot_configuration_required");
 				const path = new URL(request.url).pathname;
-				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out)|uam/(status|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
+				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(status|register|admin|member-detail|member-change|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
 			}
 			return await handler(request, trace);
 		} catch (error) {
@@ -1773,10 +1773,10 @@ async function elevated(db, app, actor, row) {
 		row.mobile
 	]);
 }
-async function manage(db, app, actor) {
+async function manage(db, app, actor, pendingReview = false) {
 	const row = await current(db, app, actor);
 	if (!active(row) || !privileged(row.role)) throw new HttpError(403, "forbidden");
-	if (!localOtpOptional() && !await elevated(db, app, actor, row)) throw new HttpError(403, "step_up_required");
+	if (!(pendingReview && hostedPilot()) && !localOtpOptional() && !await elevated(db, app, actor, row)) throw new HttpError(403, "step_up_required");
 	return row;
 }
 async function accessFor(db, app, actor, permission, scope) {
@@ -1926,7 +1926,7 @@ function uamEndpoint(config) {
 			throw error;
 		}
 		const db = database();
-		if (hostedPilot() && !active(await current(db, app, actor))) throw new HttpError(403, "forbidden");
+		if (hostedPilot() && route !== "status" && route !== "register" && !active(await current(db, app, actor))) throw new HttpError(403, "forbidden");
 		if (app === "niche-of-truth" && route === "event-distribution") {
 			if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503, "quran_pilot_unavailable");
 			const data = await input(request, eventInput);
@@ -2032,6 +2032,20 @@ function uamEndpoint(config) {
 		}
 		if (route === "status") {
 			const row = await member(db, app, actor);
+			if (hostedPilot() && (!row || !active(row))) return json({
+				registered: !!row,
+				name: actor.name,
+				email: actor.email,
+				emailVerified: actor.emailVerified,
+				emailBound: row?.emailBound ?? false,
+				otpRequired: false,
+				mobileVerified: row?.mobileVerified ?? false,
+				state: row?.state,
+				role: null,
+				active: false,
+				permissions: [],
+				stepUp: false
+			});
 			return json({
 				registered: !!row,
 				name: actor.name,
@@ -2170,7 +2184,7 @@ function uamEndpoint(config) {
 			return json({ ok: true });
 		}
 		if (route === "admin" || route === "audit") {
-			const row = await manage(db, app, actor);
+			const row = await manage(db, app, actor, route === "admin");
 			if (route === "audit") {
 				if (row.role !== "SUPER_ADMIN") throw new HttpError(403, "forbidden");
 				return json({ events: (await db.query(`SELECT id, actor_id, target_id, action, details, trace_id, created_at
@@ -2180,26 +2194,27 @@ function uamEndpoint(config) {
 			const result = await db.query(`SELECT id, state, requested_role, proposed_role, assigned_role, scope, mobile_verified_at IS NOT NULL AS mobile_verified,
         profile->>$4 AS name, created_at FROM uam.members WHERE app_key=$1 AND ($2='*' OR scope=$2) AND
         ($3 OR (assigned_role IS NULL OR assigned_role NOT IN ('ADMIN','SUPER_ADMIN')) AND proposed_role IS DISTINCT FROM 'ADMIN')
-        ORDER BY (state='PENDING') DESC, created_at DESC, id LIMIT 100`, [
+        AND ($5::boolean = false OR state='PENDING') ORDER BY (state='PENDING') DESC, created_at DESC, id LIMIT 100`, [
 				app,
 				row.scope,
 				row.role === "SUPER_ADMIN",
-				config.displayNameField
+				config.displayNameField,
+				hostedPilot()
 			]);
-			const grid = row.role === "SUPER_ADMIN" ? (await db.query("SELECT role, permission FROM uam.role_permissions WHERE app_key=$1 ORDER BY role,permission", [app])).rows : [];
+			const grid = !hostedPilot() && row.role === "SUPER_ADMIN" ? (await db.query("SELECT role, permission FROM uam.role_permissions WHERE app_key=$1 ORDER BY role,permission", [app])).rows : [];
 			return json({
 				members: result.rows,
 				grid,
-				otpRequired: !localOtpOptional()
+				otpRequired: !localOtpOptional() && !hostedPilot()
 			});
 		}
 		if (route === "member-detail") {
 			const data = await input(request, z.strictObject({ id: uuid }));
 			return transaction(async (tx) => {
 				await lockApp(tx, app);
-				const row = await manage(tx, app, actor);
-				const target = await one(tx, "SELECT id, scope, assigned_role, proposed_role, profile, email FROM uam.members WHERE app_key=$1 AND id=$2", [app, data.id]);
-				if (!target || !canManage(row, "users.profile.read", target.scope, target.assigned_role ?? target.proposed_role)) throw new HttpError(403, "forbidden");
+				const row = await manage(tx, app, actor, true);
+				const target = await one(tx, "SELECT id, state, scope, assigned_role, proposed_role, profile, email FROM uam.members WHERE app_key=$1 AND id=$2", [app, data.id]);
+				if (!target || hostedPilot() && target.state !== "PENDING" || !canManage(row, "users.profile.read", target.scope, target.assigned_role ?? target.proposed_role)) throw new HttpError(403, "forbidden");
 				await audit(tx, app, trace, row.id, "member_profile_viewed", target.id);
 				return json({
 					profile: target.profile,
@@ -2271,10 +2286,12 @@ function uamEndpoint(config) {
 			const data = await input(request, change);
 			await transaction(async (tx) => {
 				await lockApp(tx, app);
-				const row = await manage(tx, app, actor);
+				if (hostedPilot() && data.operation !== "reject" && (data.operation !== "approve" || privileged(data.role))) throw new HttpError(403, "forbidden");
+				const row = await manage(tx, app, actor, true);
 				const target = await one(tx, `SELECT id, scope, state, assigned_role, proposed_role, mobile_verified_at FROM uam.members
           WHERE app_key=$1 AND id=$2 FOR UPDATE`, [app, data.target]);
 				if (!target) throw new HttpError(404, "member_not_found");
+				if (hostedPilot() && (target.state !== "PENDING" || privileged(target.proposed_role) || privileged(target.assigned_role))) throw new HttpError(403, "forbidden");
 				const operation = data.operation;
 				const permission = [
 					"approve",
@@ -2289,7 +2306,7 @@ function uamEndpoint(config) {
 					if (!config.scopes.includes(data.scope) || data.role === "SUPER_ADMIN" && data.scope !== "*") throw new HttpError(400, "invalid_scope");
 					if (!canManage(row, permission, data.scope, data.role)) throw new HttpError(403, "forbidden");
 					if (operation === "approve" && target.state === "ACTIVE" && target.assigned_role === data.role && target.scope === data.scope) return;
-					if ((operation === "approve" ? target.state !== "PENDING" : target.state !== "ACTIVE") || !target.mobile_verified_at && !localOtpOptional()) throw new HttpError(409, "invalid_transition");
+					if ((operation === "approve" ? target.state !== "PENDING" : target.state !== "ACTIVE") || !target.mobile_verified_at && !localOtpOptional() && !(hostedPilot() && operation === "approve")) throw new HttpError(409, "invalid_transition");
 					await tx.query(`UPDATE uam.members SET state='ACTIVE', assigned_role=$3, scope=$4, approved_at=now(), approved_by=$5,
             security_version=security_version+1, updated_at=now() WHERE app_key=$1 AND id=$2`, [
 						app,
