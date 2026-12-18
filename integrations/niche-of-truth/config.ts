@@ -11,8 +11,8 @@ export const guideIntentions = ['To learn', 'To embrace Islam', 'Need counseling
 export const appConfig: AppConfig = {
   key: 'niche-of-truth',
   name: 'Niche of Truth / Darul Aman Safe Home',
-  noticeVersion: 'draft-v1',
-  notice: 'We use your registration details to verify your contact information, review your request, and manage your access. Authorized reviewers can view details required for approval.',
+  noticeVersion: 'nqt-pilot-v1',
+  notice: 'Restricted pilot. Use fictional recipient data only. Authorized staff can review requests, deliveries and activity logs. We use your registration details to verify your contact information, review your request, and manage your access. Authorized reviewers can view details required for approval.',
   contactField: 'mobile',
   displayNameField: 'fullName',
   scopeField: 'district',

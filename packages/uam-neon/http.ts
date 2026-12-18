@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { hostedPilot } from '../uam-core/policy.ts';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { required } from './db.ts';
 
@@ -59,7 +60,24 @@ export function json(data: unknown, status = 200, headers = new Headers()) {
 export function endpoint(handler: (request: Request, trace: string) => Promise<Response>) {
   return async (request: Request) => {
     const trace = randomUUID();
-    try { return await handler(request, trace); }
+    try {
+      if (process.env.VERCEL || process.env.VERCEL_ENV || process.env.NQT_PILOT_CODE) {
+        if (!hostedPilot() || new URL(request.url).origin !== appOrigin())
+          throw new HttpError(503,'pilot_configuration_required');
+
+        const code = request.headers.get('x-nqt-pilot') ?? '';
+
+        if (!/^[a-f0-9]{32}$/.test(code) ||
+            !timingSafeEqual(Buffer.from(code),Buffer.from(required('NQT_PILOT_CODE'))))
+          throw new HttpError(403,'pilot_code_required');
+
+        const path = new URL(request.url).pathname;
+
+        if (!new RegExp('^/api/(auth/(sign-in|sign-out)|uam/(status|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$').test(path))
+          throw new HttpError(403,'pilot_restricted');
+      }
+      return await handler(request, trace);
+    }
     catch (error) {
       if (error instanceof HttpError) return json({ error: error.code, trace }, error.status);
       console.error('uam_request_failed', { trace });

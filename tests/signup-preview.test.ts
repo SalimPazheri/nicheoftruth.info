@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { appConfig } from '../integrations/niche-of-truth/config.ts';
 import { test } from 'node:test';
 import { signupPreview, signupPreviewPort } from '../dev/signup-preview.ts';
 
@@ -23,7 +24,7 @@ test('localhost signup reaches pending with neither verification nor protected a
   const signedIn = await auth.POST(post('/api/auth/sign-in', credentials));
   assert.equal(signedIn.status, 200);
   const cookie = signedIn.headers.getSetCookie()[0].split(';')[0];
-  const registration = { requestedRole: 'VOLUNTEER', consent: true, noticeVersion: 'draft-v1', fields: {
+  const registration = { requestedRole: 'VOLUNTEER', consent: true, noticeVersion: appConfig.noticeVersion, fields: {
     fullName: 'Fixture', mobile: '+12025550123',
     location: 'Fixture', district: 'Kozhikode',
   } };

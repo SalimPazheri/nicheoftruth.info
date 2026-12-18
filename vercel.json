@@ -1,11 +1,28 @@
-{
-  "framework": null,
-  "buildCommand": "npm run build:public",
-  "outputDirectory": "dist/website",
-  "headers": [{ "source": "/(.*)", "headers": [
-    { "key": "X-Content-Type-Options", "value": "nosniff" },
-    { "key": "Referrer-Policy", "value": "no-referrer" },
-    { "key": "Content-Security-Policy", "value": "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
-    { "key": "Permissions-Policy", "value": "camera=(), microphone=(self), geolocation=()" }
-  ] }]
+﻿{
+    "framework":  null,
+    "outputDirectory":  "apps/uam-web/dist",
+    "headers":  [
+                    {
+                        "source":  "/(.*)",
+                        "headers":  [
+                                        {
+                                            "key":  "X-Content-Type-Options",
+                                            "value":  "nosniff"
+                                        },
+                                        {
+                                            "key":  "Referrer-Policy",
+                                            "value":  "no-referrer"
+                                        },
+                                        {
+                                            "key":  "Content-Security-Policy",
+                                            "value":  "default-src \u0027self\u0027; style-src \u0027self\u0027 \u0027unsafe-inline\u0027; frame-ancestors \u0027none\u0027; base-uri \u0027self\u0027; form-action \u0027self\u0027; object-src \u0027none\u0027"
+                                        },
+                                        {
+                                            "key":  "Permissions-Policy",
+                                            "value":  "camera=(), microphone=(self), geolocation=()"
+                                        }
+                                    ]
+                    }
+                ],
+    "buildCommand":  "npm run build"
 }

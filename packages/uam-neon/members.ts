@@ -2,7 +2,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { appScope, code, email, phone, registrationSchema, role, uuid, type AppConfig, type Role, type State } from '../uam-contracts/index.ts';
-import { active, canManage, permits, privileged, localOtpOptional, type Access } from '../uam-core/policy.ts';
+import { active, canManage, permits, privileged, hostedPilot, localOtpOptional, type Access } from '../uam-core/policy.ts';
 import { resendEmail, twilioVerify } from '../uam-delivery/providers.ts';
 import { identity, type Identity } from './auth.ts';
 import { allowRate, database, digest, one, required, transaction } from './db.ts';
@@ -55,7 +55,7 @@ async function manage(db: Db, app: string, actor: Identity) {
 export async function accessFor(db: Db, app: string, actor: Identity, permission: string, scope: string | null) {
   const row = await current(db, app, actor);
   if (!permits(row, permission, scope ?? row.scope)) throw new HttpError(403, 'forbidden');
-  if (!localOtpOptional() && privileged(row.role) && !await elevated(db, app, actor, row)) throw new HttpError(403, 'step_up_required');
+  if (!localOtpOptional() && !hostedPilot() && privileged(row.role) && !await elevated(db, app, actor, row)) throw new HttpError(403, 'step_up_required');
   return row;
 }
 
@@ -110,7 +110,7 @@ export function uamEndpoint(config: AppConfig) {
     assertReady(config.noticeVersion);
     // Anonymous intake only: never grants membership, assignment, or stock access.
     if (app === 'niche-of-truth' && route === 'public-quran-register') {
-      if (!localOtpOptional()) throw new HttpError(503, 'quran_pilot_unavailable');
+      if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503, 'quran_pilot_unavailable');
       const data = await input(request, quranRegistration);
       // Commit rate counters independently, including duplicate/rejected submissions.
       const allowed = await transaction(async tx => {
@@ -153,13 +153,15 @@ export function uamEndpoint(config: AppConfig) {
     let actor: Identity;
     try { actor = await identity(request); }
     catch (error) {
-      if (route === 'status' && localOtpOptional() && error instanceof HttpError && error.status === 401) return json({ authenticated: false, otpRequired: false });
+      if (route === 'status' && (localOtpOptional() || hostedPilot()) && error instanceof HttpError && error.status === 401) return json({ authenticated: false, otpRequired: false });
       throw error;
     }
     const db = database();
+    if (hostedPilot() && !active(await current(db, app, actor)))
+      throw new HttpError(403,'forbidden');
 
     if (app==='niche-of-truth' && route==='event-distribution') {
-      if (!localOtpOptional()) throw new HttpError(503,'quran_pilot_unavailable');
+      if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503,'quran_pilot_unavailable');
       const data=await input(request,eventInput);
       return transaction(async tx=>{
         await lockApp(tx,app);
@@ -169,7 +171,7 @@ export function uamEndpoint(config: AppConfig) {
     }
 
     if (app==='niche-of-truth' && route==='street-dawa') {
-      if (!localOtpOptional()) throw new HttpError(503,'quran_pilot_unavailable');
+      if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503,'quran_pilot_unavailable');
       const data=await input(request,streetInput);
       return transaction(async tx=>{
         await lockApp(tx,app);
@@ -180,7 +182,7 @@ export function uamEndpoint(config: AppConfig) {
 
     // V1.6.2 local-only stockist pilot, with UAM authorization and atomic ledger writes.
     if (app==='niche-of-truth' && route==='quran-operations') {
-      if (!localOtpOptional()) throw new HttpError(503,'quran_pilot_unavailable');
+      if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503,'quran_pilot_unavailable');
       const data=await input(request,operations);
       return transaction(async tx=>{
         await lockApp(tx,app);
@@ -191,7 +193,7 @@ export function uamEndpoint(config: AppConfig) {
 
     // NQT V1.6.1: local Development pilot only; no new legacy login or stock writes.
     if (config.key === 'niche-of-truth' && ['quran-register','quran-summary','quran-requests','quran-pending'].includes(route ?? '')) {
-      if (!localOtpOptional()) throw new HttpError(503, 'quran_pilot_unavailable');
+      if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503, 'quran_pilot_unavailable');
       const permission = route === 'quran-register' ? 'Q03' : route === 'quran-summary' ? 'Q01' : route === 'quran-pending' ? 'Q09' : 'Q02';
       if (route === 'quran-register') {
         const data = await input(request, quranRegistration);
@@ -241,7 +243,7 @@ export function uamEndpoint(config: AppConfig) {
 
     if (route === 'status') {
       const row = await member(db, app, actor);
-      return json({ registered: !!row, name: actor.name, email: actor.email, emailVerified: actor.emailVerified, emailBound: row?.emailBound ?? false, otpRequired: !localOtpOptional(),
+      return json({ registered: !!row, name: actor.name, email: actor.email, emailVerified: actor.emailVerified, emailBound: row?.emailBound ?? false, otpRequired: !localOtpOptional() && !hostedPilot(),
         mobileVerified: row?.mobileVerified ?? false, state: row?.state, role: row?.role, active: !!row && active(row),
         permissions: row?.permissions ?? [], stepUp: !!row && privileged(row.role) && await elevated(db, app, actor, row) });
     }
