@@ -27,6 +27,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
   const [otpRequired, setOtpRequired] = useState(true);
   const [mode, setMode] = useState<Mode>(resetToken ? 'reset-password' : invitationFromLink ? 'sign-up' : 'sign-in');
   const authMode = isSignupPreview && (mode === 'forgot-password' || mode === 'reset-password') ? 'sign-in' : mode;
+  const staffPilot = location.hostname === 'freequran.nicheoftruth.info';
   const [publicHome, setPublicHome] = useState(!resetToken && !invitationFromLink);
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -128,7 +129,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
   const privileged = status?.role === 'ADMIN' || status?.role === 'SUPER_ADMIN';
   const canViewSite = privileged || status?.permissions.some(permission => ['feedback.read','guides.read','guides.manage'].includes(permission));
   if (status === undefined) content = <p role="status">{t("Checking your session…")}</p>;
-  else if (!status && publicHome && !isSignupPreview && authMode === 'sign-in') {
+  else if (!staffPilot && !status && publicHome && !isSignupPreview && authMode === 'sign-in') {
     content = <><QuranScreen view="quran-register" publicIntake/><div className="actions nqt-public-actions"><button className="subtle" onClick={()=>{setPublicHome(false);setError('');}}>Sign In</button><div className="nqt-public-signup"><span>Don't have an account?</span> <button type="button" className="subtle nqt-signup-link" onClick={()=>{setPublicHome(false);setMode('sign-up');setError('');}}>Sign up here</button></div></div></>;
   } else if (!status || authMode === 'reset-password') {
     const title: Record<Mode, string> = { 'sign-in': 'Sign in', 'sign-up': 'Sign up / Request access', 'forgot-password': 'Forgot password', 'reset-password': 'Choose a new password' };
@@ -144,7 +145,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       </form>
       <div className="actions">
         {authMode !== 'sign-in' && <button className="subtle" onClick={() => { setMode('sign-in'); setError(''); }}>{t("Back to sign in")}</button>}
-        {authMode === 'sign-in' && <>{!isSignupPreview&&<button className="subtle" onClick={()=>{setPublicHome(true);setError('');}}>Request a free Quran</button>}<button className="subtle" onClick={() => setMode('sign-up')}>{t("Sign up / Request access")}</button>{!isSignupPreview && <button className="subtle" onClick={() => setMode('forgot-password')}>{t("Forgot password")}</button>}</>}
+        {!staffPilot && authMode === 'sign-in' && <>{!isSignupPreview&&<button className="subtle" onClick={()=>{setPublicHome(true);setError('');}}>Request a free Quran</button>}<button className="subtle" onClick={() => setMode('sign-up')}>{t("Sign up / Request access")}</button>{!isSignupPreview && <button className="subtle" onClick={() => setMode('forgot-password')}>{t("Forgot password")}</button>}</>}
       </div>
       {authMode === 'sign-in' && !isSignupPreview && otpRequired && <details><summary>{t("Resend verification email")}</summary><form className="fields" onSubmit={handle(async data => {
         await api('auth', 'resend-email', { email: data.get('email') }); setNotice('If this address is eligible, a verification email will arrive shortly.');

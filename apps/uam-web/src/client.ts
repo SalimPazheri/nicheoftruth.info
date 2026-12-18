@@ -1,23 +1,17 @@
-let pilotKey = '';
 export async function api<T>(area: 'auth' | 'uam' | 'site', route: string, body?: unknown): Promise<T> {
   const send = () => fetch(`/api/${area}/${route}`, {
     method: body === undefined ? 'GET' : 'POST',
-    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(pilotKey ? {'X-NQT-Pilot':pilotKey} : {}) }, redirect: 'error',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, redirect: 'error',
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: 'no-store',
   });
-  let response = await send();
-  if (response.status === 403 && (await response.clone().json().catch(()=>null))?.error === 'pilot_code_required') {
-    pilotKey = window.prompt('Restricted pilot. Use fictional recipient data only. Enter team pilot code:')?.trim() ?? '';
-    if (pilotKey) response = await send();
-  }
+  const response = await send();
   const result = await response.json().catch(() => null);
   if (!response.ok) throw new Error(result?.error ?? 'service_unavailable');
   return result as T;
 }
 
 const messages: Record<string, string> = {
-  pilot_code_required: 'Check the pilot code and reload.',
   pilot_restricted: 'Existing staff and Quran operations only.',
   sign_in_failed: 'Sign-in failed. Check your credentials and verify your email before trying again.',
   preview_sign_in_failed: 'Use an account created during this preview session. If the server restarted, request access again.',

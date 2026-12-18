@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 // packages/uam-contracts/index.ts
 const roles = [
@@ -25,7 +25,7 @@ function localOtpOptional() {
 	return developmentBranch();
 }
 function hostedPilot() {
-	return process.env.VERCEL_ENV === "production" && process.env.VERCEL === "1" && process.env.UAM_APP_ORIGIN === "https://freequran.nicheoftruth.info" && /^[a-f0-9]{32}$/.test(process.env.NQT_PILOT_CODE ?? "") && developmentBranch();
+	return process.env.VERCEL_ENV === "production" && process.env.VERCEL === "1" && process.env.UAM_APP_ORIGIN === "https://freequran.nicheoftruth.info" && developmentBranch();
 }
 function developmentBranch() {
 	try {
@@ -136,12 +136,10 @@ function endpoint(handler) {
 	return async (request) => {
 		const trace = randomUUID();
 		try {
-			if (process.env.VERCEL || process.env.VERCEL_ENV || process.env.NQT_PILOT_CODE) {
+			if (process.env.VERCEL || process.env.VERCEL_ENV) {
 				if (!hostedPilot() || new URL(request.url).origin !== appOrigin()) throw new HttpError(503, "pilot_configuration_required");
-				const code = request.headers.get("x-nqt-pilot") ?? "";
-				if (!/^[a-f0-9]{32}$/.test(code) || !timingSafeEqual(Buffer.from(code), Buffer.from(required("NQT_PILOT_CODE")))) throw new HttpError(403, "pilot_code_required");
 				const path = new URL(request.url).pathname;
-				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out)|uam/(status|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
+				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out)|uam/(status|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
 			}
 			return await handler(request, trace);
 		} catch (error) {

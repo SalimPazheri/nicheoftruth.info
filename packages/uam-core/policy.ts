@@ -21,7 +21,6 @@ export function hostedPilot() {
   return process.env.VERCEL_ENV === 'production'
     && process.env.VERCEL === '1'
     && process.env.UAM_APP_ORIGIN === 'https://freequran.nicheoftruth.info'
-    && /^[a-f0-9]{32}$/.test(process.env.NQT_PILOT_CODE ?? '')
     && developmentBranch();
 }
 
