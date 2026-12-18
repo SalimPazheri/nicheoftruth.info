@@ -273,3 +273,21 @@ header.nqt-brand-header,body:has(.panel:not(.large)):not(:has(.large)) header.nq
 .panel:not(.large) .nqt-public-actions > button.subtle{border:1px solid #a8b9bb;min-height:40px;text-decoration:none;background:transparent;color:#103d49;}
 .panel:not(.large) .nqt-public-actions .nqt-public-signup{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:0 4px;font-size:12px;color:#52636a;line-height:1.4;margin-top:2px;}
 .panel:not(.large) .nqt-public-actions .nqt-public-signup button.nqt-signup-link{display:inline-block;width:auto;min-height:32px;padding:4px 0;border:0;background:transparent;box-shadow:none;color:#103d49;font-size:12px;font-weight:600;text-decoration:underline;text-underline-offset:2px;}
+
+
+/* NQT 1.7.4.3 */
+@media screen {
+body header.nqt-brand-header.nqt-brand-public {
+ display:flex!important; flex-flow:row nowrap!important; align-items:center!important;
+ height:auto!important;min-height:76px!important;padding:10px clamp(10px,3vw,24px)!important;
+ gap:6px!important;justify-content:space-between!important;
+}
+.nqt-brand-public .nqt-brand,.nqt-brand-public .header-actions{align-self:center!important;flex:none;gap:6px!important}
+.nqt-brand-public .nqt-brand-name{font-size:clamp(18px,5.3vw,26px)!important;white-space:nowrap}
+.nqt-brand-public .nqt-brand-tagline{font-size:clamp(11px,3.2vw,14px)!important;white-space:nowrap}
+.nqt-brand-public .nqt-header-book{align-self:center!important;width:clamp(48px,15vw,78px)!important;height:50px!important;object-fit:contain}
+.nqt-brand-public .nqt-language select{width:clamp(84px,23vw,105px)!important;padding:3px!important}
+}
+@media screen and (max-width:480px){.nqt-brand-public .nqt-language span{display:none}}
+@media screen and (max-width:359px){.nqt-brand-public .nqt-header-book{display:none!important}}
+

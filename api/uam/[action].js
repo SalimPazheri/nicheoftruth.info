@@ -673,7 +673,7 @@ function endpoint(handler) {
 			if (process.env.VERCEL || process.env.VERCEL_ENV) {
 				if (!hostedPilot() || new URL(request.url).origin !== appOrigin()) throw new HttpError(503, "pilot_configuration_required");
 				const path = new URL(request.url).pathname;
-				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out)|uam/(status|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
+				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out)|uam/(status|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
 			}
 			return await handler(request, trace);
 		} catch (error) {

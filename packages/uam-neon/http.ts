@@ -67,7 +67,7 @@ export function endpoint(handler: (request: Request, trace: string) => Promise<R
 
         const path = new URL(request.url).pathname;
 
-        if (!new RegExp('^/api/(auth/(sign-in|sign-out)|uam/(status|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$').test(path))
+        if (!new RegExp('^/api/(auth/(sign-in|sign-out)|uam/(status|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$').test(path))
           throw new HttpError(403,'pilot_restricted');
       }
       return await handler(request, trace);
