@@ -291,3 +291,6 @@ body header.nqt-brand-header.nqt-brand-public {
 @media screen and (max-width:480px){.nqt-brand-public .nqt-language span{display:none}}
 @media screen and (max-width:359px){.nqt-brand-public .nqt-header-book{display:none!important}}
 
+
+.nqt-auth-access{display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;flex-wrap:wrap;width:100%}
+.nqt-auth-access button.subtle{padding:6px;color:#103d49;text-decoration:underline;font-weight:bold;border:0;background:transparent}

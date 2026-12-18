@@ -148,8 +148,8 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       <div className="actions">
         {authMode !== 'sign-in' && <button className="subtle" onClick={() => { setMode('sign-in'); setError(''); }}>{t("Back to sign in")}</button>}
         {staffPilot && authMode === 'sign-in' && <>
+          <div className="nqt-auth-access">Don't have an account? <button type="button" className="subtle nqt-signup-link" onClick={()=>{setError('');setNotice('');setMode('sign-up')}}>Request access</button></div>
           <button className="subtle" onClick={()=>{setError('');setNotice('');setMode('forgot-password')}}>Forgot password?</button>
-          <div className="nqt-public-signup">Don't have an account? <button type="button" className="subtle nqt-signup-link" onClick={()=>{setError('');setNotice('');setMode('sign-up')}}>Sign up here</button></div>
         </>}
         {staffPilot && authMode === 'sign-in' && <button className="subtle" onClick={()=>{setPublicHome(true);setError('');}}>Back to homepage</button>}
         {!staffPilot && authMode === 'sign-in' && <>{!isSignupPreview&&<button className="subtle" onClick={()=>{setPublicHome(true);setError('');}}>Request a free Quran</button>}<button className="subtle" onClick={() => setMode('sign-up')}>{t("Sign up / Request access")}</button>{!isSignupPreview && <button className="subtle" onClick={() => setMode('forgot-password')}>{t("Forgot password")}</button>}</>}
