@@ -6,7 +6,7 @@ for (const r of routes) {
   const bundle = await rolldown({
     input: 'apps/uam-web/api/'+r+'/[action].ts',
     platform: 'node',
-    external: ['pg','zod',/^node:/]
+    external: ['pg','zod','web-push','@vercel/functions',/^node:/]
   })
 
   const file = 'api/'+r+'/[action].js'

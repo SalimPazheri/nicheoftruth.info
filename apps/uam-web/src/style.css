@@ -294,3 +294,7 @@ body header.nqt-brand-header.nqt-brand-public {
 
 .nqt-auth-access{display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;flex-wrap:wrap;width:100%}
 .nqt-auth-access button.subtle{padding:6px;color:#103d49;text-decoration:underline;font-weight:bold;border:0;background:transparent}
+.nqt-grouped .nqt-alerts{position:fixed;z-index:300;top:12vh;right:max(4vw,12px);width:min(92vw,370px);max-height:74dvh;overflow:auto;padding:14px;display:grid;gap:7px;background:#fffdf8;color:#103d49;border:1px solid #c49b48;border-radius:16px;box-shadow:0 8px 45px #1239;white-space:normal}
+.nqt-alerts>div{display:flex;justify-content:space-between;align-items:center}.nqt-alerts p{font-size:13px;margin:3px}.nqt-grouped .nqt-alerts button{height:auto;white-space:normal;min-height:36px}
+.nqt-grouped .nqt-toast{position:fixed;z-index:299;bottom:10vh;left:5vw;width:90vw;background:#103d49;color:white;border:1px solid #c49b48;padding:12px}
+

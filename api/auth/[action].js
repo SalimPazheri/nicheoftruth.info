@@ -1,37 +1,8 @@
+import "web-push";
+import "@vercel/functions";
 import { z } from "zod";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { Pool } from "pg";
-// packages/uam-contracts/index.ts
-const roles = [
-	"SUPER_ADMIN",
-	"ADMIN",
-	"EXECUTIVE",
-	"VOLUNTEER",
-	"WELL_WISHER"
-];
-const ordinaryRoles = [
-	"EXECUTIVE",
-	"VOLUNTEER",
-	"WELL_WISHER"
-];
-z.enum(roles);
-const email = z.email().max(254).transform((value) => value.toLowerCase());
-const phone = z.string().regex(/^\+[1-9]\d{7,14}$/);
-z.uuid();
-const code = z.string().regex(/^\d{4,10}$/);
-// packages/uam-core/policy.ts
-function hostedPilot() {
-	return process.env.VERCEL_ENV === "production" && process.env.VERCEL === "1" && process.env.UAM_APP_ORIGIN === "https://freequran.nicheoftruth.info" && developmentBranch();
-}
-function developmentBranch() {
-	try {
-		const db = new URL(process.env.DATABASE_URL ?? "");
-		const auth = new URL(process.env.NEON_AUTH_BASE_URL ?? "");
-		return db.pathname === "/neondb" && ["ep-mute-band-beklilbq.c-9.us-east-2.aws.neon.tech", "ep-mute-band-beklilbq-pooler.c-9.us-east-2.aws.neon.tech"].includes(db.hostname) && auth.hostname === "ep-mute-band-beklilbq.neonauth.c-9.us-east-2.aws.neon.tech";
-	} catch {
-		return false;
-	}
-}
 // packages/uam-neon/db.ts
 let pool;
 function required(name) {
@@ -63,6 +34,37 @@ async function allowRate(db, key, seconds, maximum) {
 		seconds,
 		maximum
 	]);
+}
+// packages/uam-contracts/index.ts
+const roles = [
+	"SUPER_ADMIN",
+	"ADMIN",
+	"EXECUTIVE",
+	"VOLUNTEER",
+	"WELL_WISHER"
+];
+const ordinaryRoles = [
+	"EXECUTIVE",
+	"VOLUNTEER",
+	"WELL_WISHER"
+];
+z.enum(roles);
+const email = z.email().max(254).transform((value) => value.toLowerCase());
+const phone = z.string().regex(/^\+[1-9]\d{7,14}$/);
+z.uuid();
+const code = z.string().regex(/^\d{4,10}$/);
+// packages/uam-core/policy.ts
+function hostedPilot() {
+	return process.env.VERCEL_ENV === "production" && process.env.VERCEL === "1" && process.env.UAM_APP_ORIGIN === "https://freequran.nicheoftruth.info" && developmentBranch();
+}
+function developmentBranch() {
+	try {
+		const db = new URL(process.env.DATABASE_URL ?? "");
+		const auth = new URL(process.env.NEON_AUTH_BASE_URL ?? "");
+		return db.pathname === "/neondb" && ["ep-mute-band-beklilbq.c-9.us-east-2.aws.neon.tech", "ep-mute-band-beklilbq-pooler.c-9.us-east-2.aws.neon.tech"].includes(db.hostname) && auth.hostname === "ep-mute-band-beklilbq.neonauth.c-9.us-east-2.aws.neon.tech";
+	} catch {
+		return false;
+	}
 }
 // packages/uam-neon/http.ts
 var HttpError = class extends Error {
@@ -119,14 +121,14 @@ function json(data, status = 200, headers = new Headers()) {
 		headers
 	});
 }
-function endpoint(handler) {
+function endpoint$1(handler) {
 	return async (request) => {
 		const trace = randomUUID();
 		try {
 			if (process.env.VERCEL || process.env.VERCEL_ENV) {
 				if (!hostedPilot() || new URL(request.url).origin !== appOrigin()) throw new HttpError(503, "pilot_configuration_required");
 				const path = new URL(request.url).pathname;
-				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(status|register|admin|member-detail|member-change|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
+				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(alerts|status|register|admin|member-detail|member-change|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
 			}
 			return await handler(request, trace);
 		} catch (error) {
@@ -151,7 +153,43 @@ function networkKey(request) {
 function assertReady(noticeVersion) {
 	if (process.env.VERCEL_ENV === "production" && noticeVersion.startsWith("draft")) throw new HttpError(503, "app_unavailable");
 }
-z.object({
+// packages/uam-neon/alerts.ts
+const endpoint = z.string().max(1900).refine((s) => {
+	try {
+		const u = new URL(s);
+		return u.protocol === "https:" && !u.username && !u.password && !u.port && !u.hash && [
+			"fcm.googleapis.com",
+			"updates.push.services.mozilla.com",
+			"web.push.apple.com"
+		].includes(u.hostname) && u.pathname.length > 1 && u.href === s;
+	} catch {
+		return false;
+	}
+});
+const subscription = z.object({
+	endpoint,
+	keys: z.object({
+		p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
+		auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/)
+	})
+});
+z.discriminatedUnion("op", [
+	z.strictObject({ op: z.literal("list") }),
+	z.strictObject({
+		op: z.literal("enable"),
+		subscription
+	}),
+	z.strictObject({
+		op: z.literal("disable"),
+		endpoint
+	})
+]);
+const hash = (s) => createHash("sha256").update(s).digest("hex");
+async function revokeAlerts(session) {
+	if (hostedPilot()) await database().query("DELETE FROM uam.nqt_push WHERE sid=$1", [hash(session)]);
+}
+// packages/uam-neon/auth.ts
+const sessionSchema = z.object({
 	user: z.object({
 		id: z.string().min(1).max(256),
 		email,
@@ -159,6 +197,7 @@ z.object({
 		emailVerified: z.boolean()
 	}),
 	session: z.object({
+		expiresAt: z.string().optional(),
 		id: z.string().min(1).max(256),
 		userId: z.string().min(1).max(256)
 	})
@@ -239,7 +278,24 @@ async function authCall(request, path, body, session = incomingSession(request))
 		signal: AbortSignal.timeout(6500)
 	});
 }
-const authEndpoint = endpoint(async (request) => {
+async function identity(request) {
+	const session = incomingSession(request);
+	if (!session) throw new HttpError(401, "sign_in_required");
+	const result = await authCall(request, "get-session", void 0, session);
+	if (result.status === 401) throw new HttpError(401, "sign_in_required");
+	if (!result.ok) throw new HttpError(503, "auth_unavailable");
+	const value = await result.json();
+	if (!value) throw new HttpError(401, "sign_in_required");
+	const parsed = sessionSchema.safeParse(value);
+	if (!parsed.success || parsed.data.user.id !== parsed.data.session.userId) throw new HttpError(503, "auth_unavailable");
+	return {
+		...parsed.data.user,
+		issuer: authBase().href,
+		sessionId: parsed.data.session.id,
+		...parsed.data.session.expiresAt ? { expiresAt: parsed.data.session.expiresAt } : {}
+	};
+}
+const authEndpoint = endpoint$1(async (request) => {
 	guard(request, "POST");
 	const name = action(request);
 	if (!name || !Object.hasOwn(authRoutes, name)) throw new HttpError(404, "not_found");
@@ -253,6 +309,9 @@ const authEndpoint = endpoint(async (request) => {
 	if (name === "sign-in" || name === "sign-up" || name === "resend-email") body.callbackURL = `${appOrigin()}/`;
 	if (name === "forgot-password") body.redirectTo = `${appOrigin()}/?reset=1`;
 	if (name === "send-email-code") body.type = "email-verification";
+	if (name === "sign-out") try {
+		await revokeAlerts((await identity(request)).sessionId);
+	} catch {}
 	const result = await authCall(request, route.path, body);
 	if (result.status >= 500 || result.status >= 300 && result.status < 400) throw new HttpError(503, "auth_unavailable");
 	if (result.status === 429) throw new HttpError(429, "try_again_later");
@@ -725,7 +784,7 @@ const appConfig = {
 	}
 };
 // apps/uam-web/api/auth/[action].ts
-const POST = endpoint(async (request) => {
+const POST = endpoint$1(async (request) => {
 	assertReady(appConfig.noticeVersion);
 	return authEndpoint(request);
 });

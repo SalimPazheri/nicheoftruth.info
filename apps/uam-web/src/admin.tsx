@@ -6,7 +6,7 @@ import { ordinaryRoles, roles, type Role, type State } from '../../../packages/u
 import { api, message } from './client.ts';
 
 type Props = { section?: 'users' | 'roles' | 'audit'; pendingOnly?: boolean; view: string; role?: Role; permissions: string[] };
-type Member = { id: string; name: string; scope: string; state: State; requested_role: Role; proposed_role: Role | null; assigned_role: Role | null; mobile_verified: boolean };
+type Member = { id: string; name: string; scope: string; state: State; proposed_role: Role | null; assigned_role: Role | null; mobile_verified: boolean };
 type Grid = { role: Role; permission: string };
 type Event = { id: string; action: string; created_at: string; actor_id: string | null; target_id: string | null };
 type Feedback = { created_at: string; name: string; phone: string; district: string; message: string };
@@ -57,7 +57,8 @@ function People({ role, permissions, section, pendingOnly }: Props) {
   const superAdmin = role === 'SUPER_ADMIN';
   const can = (permission: string) => superAdmin || permissions.includes(permission);
   const pilotReview = location.hostname === 'freequran.nicheoftruth.info';
-  const allowed = superAdmin && !pilotReview ? roles : ordinaryRoles;
+  const allowed: readonly Role[] = superAdmin ? ['ADMIN', ...ordinaryRoles] : role === 'ADMIN' ? ordinaryRoles : [];
+  const category = (r:Role) => locale === 'en' ? ({ADMIN:'Admin',EXECUTIVE:'Executive',VOLUNTEER:'Volunteer',WELL_WISHER:'Well Wisher',SUPER_ADMIN:'Super Admin'})[r] : t(r);
   async function load() {
     if (can('users.list')) {
       const result = await api<{ members: Member[]; grid: Grid[]; otpRequired?: boolean }>('uam', 'admin');
@@ -68,20 +69,20 @@ function People({ role, permissions, section, pendingOnly }: Props) {
 
   return <>{status}
     {(!section || section === 'users') && can('users.list') && <section><h2>{t("Access requests and users")}</h2><button className="subtle" disabled={busy} onClick={() => void run(load)}>{t("Refresh list")}</button>
-      <div className="nqt-filters"><input aria-label="Search users" placeholder={t('Search name or scope')} value={search} onChange={e => setSearch(e.target.value)}/><select aria-label="Account status" value={filter} onChange={e => setFilter(e.target.value)}>{['ALL','PENDING','ACTIVE','SUSPENDED','REJECTED','DEACTIVATED'].map(v => <option key={v} value={v}>{v === 'ALL' ? t('All statuses') : t(v)}</option>)}</select><select aria-label="Role" value={roleFilter} onChange={e => setRoleFilter(e.target.value)}>{['ALL',...roles].map(v => <option key={v} value={v}>{v === 'ALL' ? t('All roles') : t(v)}</option>)}</select></div>
-      <div className="rows nqt-people">{members.filter(m => (filter === 'ALL' || m.state === filter) && (roleFilter === 'ALL' || (m.assigned_role || m.proposed_role || m.requested_role) === roleFilter) && `${m.name} ${m.scope}`.toLowerCase().includes(search.toLowerCase())).map(member => <article key={member.id}>
-        <strong>{member.name || t("Member")}</strong><p>{t(member.state)} · {member.scope} · {t(member.assigned_role || member.proposed_role || member.requested_role)}</p>
+      <div className="nqt-filters"><input aria-label="Search users" placeholder={t('Search name or scope')} value={search} onChange={e => setSearch(e.target.value)}/><select aria-label="Account status" value={filter} onChange={e => setFilter(e.target.value)}>{['ALL','PENDING','ACTIVE','SUSPENDED','REJECTED','DEACTIVATED'].map(v => <option key={v} value={v}>{v === 'ALL' ? t('All statuses') : t(v)}</option>)}</select><select aria-label="Role" value={roleFilter} onChange={e => setRoleFilter(e.target.value)}>{['ALL',...allowed].map(v => <option key={v} value={v}>{v === 'ALL' ? t('All categories') : category(v as Role)}</option>)}</select></div>
+      <div className="rows nqt-people">{members.filter(m => (filter === 'ALL' || m.state === filter) && (roleFilter === 'ALL' || m.assigned_role === roleFilter) && `${m.name} ${m.scope}`.toLowerCase().includes(search.toLowerCase())).map(member => <article key={member.id}>
+        <strong>{member.name || t("Member")}</strong><p>{t(member.state)} · {member.scope} · {member.assigned_role ? category(member.assigned_role) : t('Unassigned')}</p>
         {(!pilotReview || member.state === 'PENDING') && can('users.profile.read') && <button className="subtle" disabled={busy} onClick={() => {
           if (detail?.id === member.id) setDetail(undefined);
           else void run(async () => setDetail({ id: member.id, ...await api<{ email: string; profile: Record<string, unknown> }>('uam', 'member-detail', { id: member.id }) }));
         }}>{t(detail?.id === member.id ? 'Hide application details' : 'View application details')}</button>}
-        {detail?.id === member.id && <div className="nqt-review"><div className="nqt-review-heading"><strong>Niche of Truth / Darul Aman Safe Home</strong><h3>{t('Access application')}</h3><p>{member.name} · {t(member.state)}</p></div><dl className="nqt-review-grid"><div><dt>{t('Email')}</dt><dd>{detail.email}</dd></div>{Object.entries(appConfig.fields).map(([key, field]) => <div key={key}><dt>{t(field.label)}</dt><dd>{String(detail.profile[key] ?? '—')}</dd></div>)}<div><dt>{t('Requested role')}</dt><dd>{t(member.requested_role)}</dd></div></dl><button type="button" className="subtle nqt-print" onClick={() => window.print()}>{t('Print / Save as PDF')}</button></div>}
+        {detail?.id === member.id && <div className="nqt-review"><div className="nqt-review-heading"><strong>Niche of Truth / Darul Aman Safe Home</strong><h3>{t('Access application')}</h3><p>{member.name} · {t(member.state)}</p></div><dl className="nqt-review-grid"><div><dt>{t('Email')}</dt><dd>{detail.email}</dd></div>{Object.entries(appConfig.fields).map(([key, field]) => <div key={key}><dt>{t(field.label)}</dt><dd>{String(detail.profile[key] ?? '—')}</dd></div>)}</dl><button type="button" className="subtle nqt-print" onClick={() => window.print()}>{t('Print / Save as PDF')}</button></div>}
         {member.state === 'PENDING' && otpRequired && !member.mobile_verified && <p className="muted">{t("Mobile verification pending")}</p>}
-        {((member.state === 'PENDING' && (!otpRequired || member.mobile_verified) && can('users.approve')) || (!pilotReview && member.state === 'ACTIVE' && member.assigned_role !== 'SUPER_ADMIN' && can('users.assign'))) &&
+        {allowed.length > 0 && ((member.state === 'PENDING' && (!otpRequired || member.mobile_verified) && can('users.approve')) || (!pilotReview && member.state === 'ACTIVE' && member.assigned_role !== 'SUPER_ADMIN' && can('users.assign'))) &&
           <form className="fields grid" onSubmit={submit(async data => {
             await api('uam', 'member-change', { target: member.id, operation: member.state === 'PENDING' ? 'approve' : 'assign', role: data.get('role'), scope: data.get('scope') }); await load();
           }, 'Access updated.')}>
-            <label>{t("Assigned role")}<select name="role" defaultValue={member.assigned_role || member.proposed_role || member.requested_role}>{allowed.map(value => <option key={value} value={value}>{t(value)}</option>)}</select></label>
+            <label> {t("User category")}<select name="role" required defaultValue={member.state === 'PENDING' ? '' : member.assigned_role || ''}><option value="" disabled>{t('Select category')}</option>{allowed.map(value => <option key={value} value={value}>{category(value)}</option>)}</select></label>
             <label>{t("Scope")}<select name="scope" required defaultValue={member.scope}><option value="">{t("Select scope")}</option>{appConfig.scopes.map(scope => <option key={scope} value={scope}>{scope === '*' ? t('Application-wide') : scope}</option>)}</select></label>
             <button disabled={busy}>{t(member.state === 'PENDING' ? 'Approve access' : 'Save assignment')}</button>
           </form>}

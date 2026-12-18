@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { appConfig, districts } from '../../../integrations/niche-of-truth/config.ts';
 import { email as emailSchema, registrationSchema, type Role, type State } from '../../../packages/uam-contracts/index.ts';
 import { api, message } from './client.ts';
+import { stopAlerts } from './alerts.tsx';
 import { Dashboard, type DashboardView } from './dashboard.tsx';
 import { LocaleContext, locales, useLocale, type Locale } from './locale.ts';
 import './style.css';
@@ -176,7 +177,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       }
       fields.mobile = `${data.get('dialCode') ?? ''}${String(data.get('mobile') ?? '').replace(/[\s()-]/g, '')}`;
       if (sameWhatsApp) fields.whatsapp = fields.mobile;
-      const request = registrationSchema(appConfig).safeParse({ fields, requestedRole: data.get('requestedRole'),
+      const request = registrationSchema(appConfig).omit({requestedRole:true}).safeParse({ fields,
         noticeVersion: appConfig.noticeVersion, locale, consent: data.get('consent') === 'on' });
       if (!request.success) {
         const errors: Record<string, string> = {};
@@ -205,7 +206,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       {!sameWhatsApp && <label className="wide">{t('WhatsApp number')}<input name="whatsapp" type="tel" placeholder="+91…" required/>{fieldErrors.whatsapp && <small className="error">{t(fieldErrors.whatsapp)}</small>}</label>}
       <label>{t('Location')}<input name="location" required maxLength={160} placeholder="Town / Village"/></label>
       <label>{t('District')}<select name="district" required defaultValue=""><option value="" disabled>{t('Select district')}</option>{districts.map(d => <option key={d} value={d}>{t(d)}</option>)}</select></label>
-      <label className="wide">{t("Requested role")}<select name="requestedRole" defaultValue="VOLUNTEER">{appConfig.requestableRoles.map(role => <option key={role} value={role}>{t(role)}</option>)}</select></label>
+
       <fieldset className="wide"><legend>{t("Privacy notice")}</legend><details><summary>{t("Privacy notice")}</summary><p>{t(appConfig.notice)}</p></details><label className="check"><input type="checkbox" name="consent" required /> {t("I consent to use of these details for this access request.")}</label></fieldset>
       <button className="wide" disabled={busy}>{t("Submit access request")}</button>
     </form></>;
@@ -233,7 +234,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     <label className="nqt-language"><span aria-hidden="true">🌐</span><select aria-label={t('Language')} value={locale} onChange={event => setLocale(event.target.value as Locale)}>
       {locales.map(code => <option key={code} value={code}>{languageNames[code]}</option>)}
     </select></label>{status && <button className="subtle" disabled={busy} onClick={() => void run(async () => {
-    await api('auth', 'sign-out', {}); setView('home'); setChallenge(undefined); setStatus(null); setMode('sign-in'); setPublicHome(true);
+    localStorage.removeItem('nqt-owner'); sessionStorage.removeItem('nqt-open-ref'); await stopAlerts().catch(()=>{}); await api('auth', 'sign-out', {}); setView('home'); setChallenge(undefined); setStatus(null); setMode('sign-in'); setPublicHome(true);
   })}>{t("Sign out")}</button>}</div></header><main className={status?.active ? 'panel large' : 'panel'}>
         {error && <p className="error" role="alert">{t(error)}</p>}{notice && <p role="status">{t(notice)}</p>}{content}
   </main></>;

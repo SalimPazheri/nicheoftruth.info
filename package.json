@@ -2,7 +2,9 @@
   "name": "niche-of-truth",
   "private": true,
   "type": "module",
-  "workspaces": ["apps/uam-web"],
+  "workspaces": [
+    "apps/uam-web"
+  ],
   "scripts": {
     "build": "npm run build --workspace @niche/uam-web",
     "check": "tsc --noEmit && node --check script.js",
@@ -12,7 +14,10 @@
     "build:public": "node integrations/niche-of-truth/build-public.mjs"
   },
   "dependencies": {
+    "@types/web-push": "3.6.4",
+    "@vercel/functions": "3.13.0",
     "pg": "^8.16.3",
+    "web-push": "3.6.7",
     "zod": "^4.1.13"
   },
   "devDependencies": {

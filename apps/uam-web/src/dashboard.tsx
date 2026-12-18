@@ -6,6 +6,7 @@ import { OperationsScreen, operationMenus, type OperationView } from './quran-op
 import { EventDistributionScreen, DistributionChoice, eventMenus } from './event-distribution.tsx';
 import { StreetScreen, streetMenus, type StreetView } from './street-dawa.tsx';
 import { TransferScreen } from './transfer.tsx';
+import { Alerts } from './alerts.tsx';
 import { Admin } from './admin.tsx';
 import { api, message } from './client.ts';
 import { useLocale } from './locale.ts';
@@ -63,6 +64,7 @@ export function Dashboard({ role, permissions, privileged, canViewSite, view, se
       {view!=='home'&&<button className="subtle" onClick={()=>setView(group&&!onGroup?group.id:'home')}>← {t('Back')}</button>}
       <button className="subtle" aria-current={view==='home'?'page':undefined} onClick={()=>setView('home')}>{t('Home')}</button>
       <button className="subtle" aria-expanded={menuOpen} onClick={()=>setMenuOpen(v=>!v)}>☰ {t('Menu')}</button>
+      {can('Q02') && <Alerts open={()=>setView('quran-requests')}/>}
     </nav>
     {menuOpen&&<nav className="nqt-module-menu" aria-label="Modules">{groups.filter(g=>g.items.length || (g.id==='group-street'&&pendingStreet.length)).map(g=><button key={g.id} className="subtle" onClick={()=>{setMenuOpen(false);setView(g.id);}}>{t(g.title)}</button>)}<button className="subtle" disabled={busy} onClick={refresh}>{t('Check session')}</button></nav>}
     {(view==='S07'||view==='D06')&&(can('S07')||can('D06')) ? <TransferScreen key={view} regular={can('S07')} event={can('D06')}/> : eventDistribution ? <EventDistributionScreen key={eventDistribution.id} view={eventDistribution.id}/> : street ? <StreetScreen key={street.id} view={street.id}/> : operation && (operation.id==='Q05'||operation.id==='Q07'||operation.id==='Q08') ? <DistributionChoice key={operation.id} view={operation.id}/> : operation ? <OperationsScreen key={operation.id} view={operation.id}/> : quran ? <QuranScreen key={quran.id} view={quran.id}/> : selected ? <><h1>{t(selected.title)}</h1><Admin key={view} pendingOnly={view === 'pending'} view={selected.id === 'site' ? 'site' : 'people'} section={selected.id === 'users' || selected.id === 'roles' || selected.id === 'audit' ? selected.id : undefined} role={role} permissions={permissions} /></> : onGroup&&group ? <><h1>{t(group.title)}</h1><div className="nqt-modules">{group.items.map(card)}</div>{group.id==='group-street'&&pendingStreet.length>0&&<p className="nqt-pending-note">Not operational yet: {pendingStreet.map(i=>t(i.label)).join(' · ')}</p>}</> : <>

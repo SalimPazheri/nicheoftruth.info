@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { api, message } from './client.ts';
 import { districts } from '../../../integrations/niche-of-truth/config.ts';
 export type QuranView = 'quran-register' | 'quran-summary' | 'quran-requests' | 'quran-pending';
@@ -14,8 +14,26 @@ type Item = {id:string;public_reference:string;status:string;method:string;full_
 type Result = {counts?:{status:string;total:number}[];items?:Item[];truncated?:boolean};
 export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicIntake?:boolean}) {
   const [busy,setBusy]=useState(false), [error,setError]=useState(''), [result,setResult]=useState<Result>(), [friend,setFriend]=useState(false), [saved,setSaved]=useState(''), [query,setQuery]=useState('');
-  async function load(ref='') { setBusy(true);setError('');setResult(undefined); try {setResult(await api<Result>('uam',view,{reference:ref.trim()}));}catch(e){setError(explain(e));}finally{setBusy(false);} }
-  useEffect(()=>{if(view!=='quran-register') void load();},[view]);
+  const lastRef=useRef('');
+  async function load(ref='') { lastRef.current=ref;setBusy(true);setError('');setResult(undefined); try {setResult(await api<Result>('uam',view,{reference:ref.trim()}));}catch(e){setError(explain(e));}finally{setBusy(false);} }
+  useEffect(()=>{
+    if(view==='quran-register')return;
+    function openRef(){
+      if(view!=='quran-requests')return false;
+      const ref=sessionStorage.getItem('nqt-open-ref');if(!ref)return false;
+      sessionStorage.removeItem('nqt-open-ref');setQuery(ref);void load(ref);return true;
+    }
+    if(!openRef())void load();
+    window.addEventListener('nqt-open-ref',openRef);
+    return ()=>window.removeEventListener('nqt-open-ref',openRef);
+  },[view]);
+  useEffect(()=>{
+    if(view==='quran-register'||busy)return;
+    let live=true;
+    const refresh=()=>{void api<Result>('uam',view,{reference:lastRef.current.trim()}).then(data=>{if(live)setResult(data)}).catch(()=>{})};
+    window.addEventListener('nqt-refresh',refresh);
+    return ()=>{live=false;window.removeEventListener('nqt-refresh',refresh)};
+  },[view,busy]);
   return <section className={publicIntake?"nqt-quran nqt-public-intake":"nqt-quran"} aria-label="Quran Distribution"><h1>{publicIntake?'Request a Free Quran':quranMenus.find(m=>m.id===view)?.title}</h1>{publicIntake&&<p>Free Quran (with Malayalam Context Translation)</p>}
     {view==='quran-register' ? <>
       {saved ? <div className="nqt-quran-result" role="status"><h2>Request received</h2>{publicIntake?<p>Test request received. No delivery will be arranged.</p>:<><p>Reference: <strong>{saved}</strong></p><p>Awaiting assignment. No stock has been deducted.</p></>}<button onClick={()=>{setSaved('');setFriend(false);}}>Register another request</button></div> :

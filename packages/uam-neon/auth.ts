@@ -1,3 +1,4 @@
+import { revokeAlerts } from './alerts.ts';
 import { z } from 'zod';
 import { code, email } from '../uam-contracts/index.ts';
 import { action, appOrigin, endpoint, guard, HttpError, input, json, networkKey } from './http.ts';
@@ -5,7 +6,7 @@ import { allowRate, database, required } from './db.ts';
 
 const sessionSchema = z.object({
   user: z.object({ id: z.string().min(1).max(256), email, name: z.string().trim().max(160).optional(), emailVerified: z.boolean() }),
-  session: z.object({ id: z.string().min(1).max(256), userId: z.string().min(1).max(256) }),
+  session: z.object({ expiresAt:z.string().optional(), id: z.string().min(1).max(256), userId: z.string().min(1).max(256) }),
 });
 const newPassword = z.string().min(12).max(128);
 const upstreamSession = '__Secure-neon-auth.session_token';
@@ -55,7 +56,7 @@ export async function identity(request: Request) {
   if (!value) throw new HttpError(401, 'sign_in_required');
   const parsed = sessionSchema.safeParse(value);
   if (!parsed.success || parsed.data.user.id !== parsed.data.session.userId) throw new HttpError(503, 'auth_unavailable');
-  return { ...parsed.data.user, issuer: authBase().href, sessionId: parsed.data.session.id };
+  return { ...parsed.data.user, issuer: authBase().href, sessionId: parsed.data.session.id, ...(parsed.data.session.expiresAt ? {expiresAt:parsed.data.session.expiresAt} : {}) };
 }
 
 export type Identity = Awaited<ReturnType<typeof identity>>;
@@ -74,6 +75,9 @@ export const authEndpoint = endpoint(async request => {
   if (name === 'sign-in' || name === 'sign-up' || name === 'resend-email') body.callbackURL = `${appOrigin()}/`;
   if (name === 'forgot-password') body.redirectTo = `${appOrigin()}/?reset=1`;
   if (name === 'send-email-code') body.type = 'email-verification';
+  if(name==='sign-out') {
+    try { await revokeAlerts((await identity(request)).sessionId); } catch { /* allow logout even after expiry */ }
+  }
   const result = await authCall(request, route.path, body);
   if (result.status >= 500 || (result.status >= 300 && result.status < 400)) throw new HttpError(503, 'auth_unavailable');
   if (result.status === 429) throw new HttpError(429, 'try_again_later');

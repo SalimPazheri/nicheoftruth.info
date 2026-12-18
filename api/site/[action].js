@@ -1,4 +1,6 @@
 import { z } from "zod";
+import "web-push";
+import "@vercel/functions";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 // packages/uam-contracts/index.ts
@@ -19,32 +21,6 @@ const email = z.email().max(254).transform((value) => value.toLowerCase());
 const phone = z.string().regex(/^\+[1-9]\d{7,14}$/);
 const uuid = z.uuid();
 const code = z.string().regex(/^\d{4,10}$/);
-// packages/uam-core/policy.ts
-function localOtpOptional() {
-	if (process.env.UAM_LOCAL_OTP_MODE !== "1" || process.env.UAM_DEV_DISABLE_OTP !== "1" || process.env.VERCEL || process.env.VERCEL_ENV || process.env.NODE_ENV === "production" || process.env.UAM_APP_ORIGIN !== "http://localhost:5173") return false;
-	return developmentBranch();
-}
-function hostedPilot() {
-	return process.env.VERCEL_ENV === "production" && process.env.VERCEL === "1" && process.env.UAM_APP_ORIGIN === "https://freequran.nicheoftruth.info" && developmentBranch();
-}
-function developmentBranch() {
-	try {
-		const db = new URL(process.env.DATABASE_URL ?? "");
-		const auth = new URL(process.env.NEON_AUTH_BASE_URL ?? "");
-		return db.pathname === "/neondb" && ["ep-mute-band-beklilbq.c-9.us-east-2.aws.neon.tech", "ep-mute-band-beklilbq-pooler.c-9.us-east-2.aws.neon.tech"].includes(db.hostname) && auth.hostname === "ep-mute-band-beklilbq.neonauth.c-9.us-east-2.aws.neon.tech";
-	} catch {
-		return false;
-	}
-}
-function privileged(role) {
-	return role === "SUPER_ADMIN" || role === "ADMIN";
-}
-function active(access) {
-	return access.state === "ACTIVE" && access.approved && access.emailBound !== false && (access.emailVerified && (access.mobileVerified || hostedPilot() && access.emailBound === true) || localOtpOptional()) && !!access.role;
-}
-function permits(access, permission, scope) {
-	return active(access) && (access.role === "SUPER_ADMIN" || (access.scope === "*" || access.scope === scope) && access.permissions.includes(permission));
-}
 // packages/uam-neon/db.ts
 let pool;
 function required(name) {
@@ -76,6 +52,32 @@ async function transaction(work) {
 }
 async function one(db, sql, parameters) {
 	return (await db.query(sql, parameters)).rows[0];
+}
+// packages/uam-core/policy.ts
+function localOtpOptional() {
+	if (process.env.UAM_LOCAL_OTP_MODE !== "1" || process.env.UAM_DEV_DISABLE_OTP !== "1" || process.env.VERCEL || process.env.VERCEL_ENV || process.env.NODE_ENV === "production" || process.env.UAM_APP_ORIGIN !== "http://localhost:5173") return false;
+	return developmentBranch();
+}
+function hostedPilot() {
+	return process.env.VERCEL_ENV === "production" && process.env.VERCEL === "1" && process.env.UAM_APP_ORIGIN === "https://freequran.nicheoftruth.info" && developmentBranch();
+}
+function developmentBranch() {
+	try {
+		const db = new URL(process.env.DATABASE_URL ?? "");
+		const auth = new URL(process.env.NEON_AUTH_BASE_URL ?? "");
+		return db.pathname === "/neondb" && ["ep-mute-band-beklilbq.c-9.us-east-2.aws.neon.tech", "ep-mute-band-beklilbq-pooler.c-9.us-east-2.aws.neon.tech"].includes(db.hostname) && auth.hostname === "ep-mute-band-beklilbq.neonauth.c-9.us-east-2.aws.neon.tech";
+	} catch {
+		return false;
+	}
+}
+function privileged(role) {
+	return role === "SUPER_ADMIN" || role === "ADMIN";
+}
+function active(access) {
+	return access.state === "ACTIVE" && access.approved && access.emailBound !== false && (access.emailVerified && (access.mobileVerified || hostedPilot() && access.emailBound === true) || localOtpOptional()) && !!access.role;
+}
+function permits(access, permission, scope) {
+	return active(access) && (access.role === "SUPER_ADMIN" || (access.scope === "*" || access.scope === scope) && access.permissions.includes(permission));
 }
 // packages/uam-neon/http.ts
 var HttpError = class extends Error {
@@ -132,14 +134,14 @@ function json(data, status = 200, headers = new Headers()) {
 		headers
 	});
 }
-function endpoint(handler) {
+function endpoint$1(handler) {
 	return async (request) => {
 		const trace = randomUUID();
 		try {
 			if (process.env.VERCEL || process.env.VERCEL_ENV) {
 				if (!hostedPilot() || new URL(request.url).origin !== appOrigin()) throw new HttpError(503, "pilot_configuration_required");
 				const path = new URL(request.url).pathname;
-				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(status|register|admin|member-detail|member-change|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
+				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(alerts|status|register|admin|member-detail|member-change|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
 			}
 			return await handler(request, trace);
 		} catch (error) {
@@ -161,6 +163,37 @@ function action(request) {
 function assertReady(noticeVersion) {
 	if (process.env.VERCEL_ENV === "production" && noticeVersion.startsWith("draft")) throw new HttpError(503, "app_unavailable");
 }
+// packages/uam-neon/alerts.ts
+const endpoint = z.string().max(1900).refine((s) => {
+	try {
+		const u = new URL(s);
+		return u.protocol === "https:" && !u.username && !u.password && !u.port && !u.hash && [
+			"fcm.googleapis.com",
+			"updates.push.services.mozilla.com",
+			"web.push.apple.com"
+		].includes(u.hostname) && u.pathname.length > 1 && u.href === s;
+	} catch {
+		return false;
+	}
+});
+const subscription = z.object({
+	endpoint,
+	keys: z.object({
+		p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
+		auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/)
+	})
+});
+z.discriminatedUnion("op", [
+	z.strictObject({ op: z.literal("list") }),
+	z.strictObject({
+		op: z.literal("enable"),
+		subscription
+	}),
+	z.strictObject({
+		op: z.literal("disable"),
+		endpoint
+	})
+]);
 // packages/uam-neon/auth.ts
 const sessionSchema = z.object({
 	user: z.object({
@@ -170,6 +203,7 @@ const sessionSchema = z.object({
 		emailVerified: z.boolean()
 	}),
 	session: z.object({
+		expiresAt: z.string().optional(),
 		id: z.string().min(1).max(256),
 		userId: z.string().min(1).max(256)
 	})
@@ -230,7 +264,8 @@ async function identity(request) {
 	return {
 		...parsed.data.user,
 		issuer: authBase().href,
-		sessionId: parsed.data.session.id
+		sessionId: parsed.data.session.id,
+		...parsed.data.session.expiresAt ? { expiresAt: parsed.data.session.expiresAt } : {}
 	};
 }
 // packages/uam-neon/quran.ts
@@ -1057,7 +1092,7 @@ const guideBody = z.strictObject({
 	intentions: z.array(intention).min(1).max(5),
 	active: z.boolean()
 });
-const siteAdmin = endpoint(async (request, trace) => {
+const siteAdmin = endpoint$1(async (request, trace) => {
 	assertReady(appConfig.noticeVersion);
 	const route = action(request);
 	const app = appConfig.key;

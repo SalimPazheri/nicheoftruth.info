@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import webpush from "web-push";
+import { waitUntil } from "@vercel/functions";
 import { Pool } from "pg";
 const permissionKeys = [
 	{
@@ -666,14 +668,14 @@ function json(data, status = 200, headers = new Headers()) {
 		headers
 	});
 }
-function endpoint(handler) {
+function endpoint$1(handler) {
 	return async (request) => {
 		const trace = randomUUID();
 		try {
 			if (process.env.VERCEL || process.env.VERCEL_ENV) {
 				if (!hostedPilot() || new URL(request.url).origin !== appOrigin()) throw new HttpError(503, "pilot_configuration_required");
 				const path = new URL(request.url).pathname;
-				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(status|register|admin|member-detail|member-change|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
+				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(alerts|status|register|admin|member-detail|member-change|public-quran-register|quran-(operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
 			}
 			return await handler(request, trace);
 		} catch (error) {
@@ -698,6 +700,118 @@ function networkKey(request) {
 function assertReady(noticeVersion) {
 	if (process.env.VERCEL_ENV === "production" && noticeVersion.startsWith("draft")) throw new HttpError(503, "app_unavailable");
 }
+// packages/uam-neon/alerts.ts
+const endpoint = z.string().max(1900).refine((s) => {
+	try {
+		const u = new URL(s);
+		return u.protocol === "https:" && !u.username && !u.password && !u.port && !u.hash && [
+			"fcm.googleapis.com",
+			"updates.push.services.mozilla.com",
+			"web.push.apple.com"
+		].includes(u.hostname) && u.pathname.length > 1 && u.href === s;
+	} catch {
+		return false;
+	}
+});
+const subscription = z.object({
+	endpoint,
+	keys: z.object({
+		p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
+		auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/)
+	})
+});
+const command = z.discriminatedUnion("op", [
+	z.strictObject({ op: z.literal("list") }),
+	z.strictObject({
+		op: z.literal("enable"),
+		subscription
+	}),
+	z.strictObject({
+		op: z.literal("disable"),
+		endpoint
+	})
+]);
+const hash = (s) => createHash("sha256").update(s).digest("hex");
+function key() {
+	return hostedPilot() && process.env.NQT_PUSH_PRIVATE ? process.env.NQT_PUSH_PUBLIC : void 0;
+}
+async function alerts(request, app, member, session, expires) {
+	const data = await input(request, command);
+	const db = database();
+	const scope = member.role === "SUPER_ADMIN" ? "*" : member.scope;
+	if (data.op === "list") {
+		const { rows } = await db.query(`SELECT q.public_reference AS ref, q.created_at AS stamp,r.district
+   FROM public.quran_requests q JOIN public.recipients r ON q.recipient_id=r.id
+   WHERE q.method='STOCKIST' AND ($1='*' OR lower(trim(r.district))=lower($1))
+   ORDER BY q.created_at DESC,q.id DESC LIMIT 30`, [scope]);
+		return json({
+			items: rows,
+			owner: hash(app + member.id),
+			key: key()
+		});
+	}
+	if (data.op === "disable") await db.query("DELETE FROM uam.nqt_push WHERE app=$1 AND member=$2 AND endpoint=$3", [
+		app,
+		member.id,
+		data.endpoint
+	]);
+	else {
+		if (!key() || !expires || !(Date.parse(expires) > Date.now())) throw new HttpError(503, "push_unavailable");
+		const s = data.subscription;
+		await db.query(`INSERT INTO uam.nqt_push(endpoint,app,member,sid,version,keys,expires)
+   VALUES($1,$2,$3,$4,$5,$6,least($7::timestamptz,now()+interval '7 days'))
+   ON CONFLICT(endpoint) DO UPDATE SET app=excluded.app,member=excluded.member,sid=excluded.sid,
+   version=excluded.version,keys=excluded.keys,expires=excluded.expires`, [
+			s.endpoint,
+			app,
+			member.id,
+			hash(session),
+			member.security_version,
+			JSON.stringify(s.keys),
+			expires
+		]);
+	}
+	return json({ ok: true });
+}
+async function dispatch(app, district, publicKey) {
+	const db = database();
+	await db.query("DELETE FROM uam.nqt_push WHERE expires<=now()");
+	const { rows } = await db.query(`SELECT p.endpoint,p.keys,p.sid FROM uam.nqt_push p
+ JOIN uam.members m ON m.app_key=p.app AND m.id::text=p.member
+ WHERE p.app=$1 AND p.expires>now() AND p.version=m.security_version
+ AND m.state='ACTIVE' AND m.approved_at IS NOT NULL
+ AND (m.assigned_role='SUPER_ADMIN' OR ((m.scope='*' OR lower(m.scope)=lower($2)) AND EXISTS
+ (SELECT 1 FROM uam.role_permissions rp WHERE rp.app_key=m.app_key AND rp.role=m.assigned_role AND rp.permission='Q02')))`, [app, district]);
+	const send = async (row) => {
+		const parsed = subscription.safeParse(row);
+		if (!parsed.success) return;
+		try {
+			await webpush.sendNotification(parsed.data, JSON.stringify({ kind: "new-request" }), {
+				TTL: 300,
+				timeout: 4e3,
+				urgency: "high",
+				vapidDetails: {
+					subject: "https://freequran.nicheoftruth.info",
+					publicKey,
+					privateKey: process.env.NQT_PUSH_PRIVATE
+				}
+			});
+		} catch (e) {
+			const status = e.statusCode;
+			if (status === 404 || status === 410) await db.query("DELETE FROM uam.nqt_push WHERE endpoint=$1 AND sid=$2", [row.endpoint, row.sid]);
+			else console.warn("nqt_push_failed", status);
+		}
+	};
+	for (let i = 0; i < rows.length; i += 12) await Promise.allSettled(rows.slice(i, i + 12).map(send));
+}
+function afterRequest(app, district) {
+	const publicKey = key();
+	if (publicKey) try {
+		waitUntil(dispatch(app, district, publicKey).catch(() => console.warn("nqt_dispatch_failed")));
+	} catch {
+		console.warn("nqt_dispatch_unavailable");
+	}
+}
 // packages/uam-neon/auth.ts
 const sessionSchema = z.object({
 	user: z.object({
@@ -707,6 +821,7 @@ const sessionSchema = z.object({
 		emailVerified: z.boolean()
 	}),
 	session: z.object({
+		expiresAt: z.string().optional(),
 		id: z.string().min(1).max(256),
 		userId: z.string().min(1).max(256)
 	})
@@ -767,7 +882,8 @@ async function identity(request) {
 	return {
 		...parsed.data.user,
 		issuer: authBase().href,
-		sessionId: parsed.data.session.id
+		sessionId: parsed.data.session.id,
+		...parsed.data.session.expiresAt ? { expiresAt: parsed.data.session.expiresAt } : {}
 	};
 }
 // packages/uam-neon/quran.ts
@@ -1852,7 +1968,7 @@ function subjectScope(config, fields) {
 }
 function uamEndpoint(config) {
 	const app = config.key;
-	return endpoint(async (request, trace) => {
+	return endpoint$1(async (request, trace) => {
 		const route = action(request);
 		guard(request, [
 			"status",
@@ -1868,7 +1984,8 @@ function uamEndpoint(config) {
 				if (!await allowRate(tx, `quran:public:${app}:network:${networkKey(request)}`, 600, 20)) return false;
 				return allowRate(tx, `quran:public:${app}:phone:${data.phone}`, 3600, 5);
 			})) throw new HttpError(429, "try_again_later");
-			return transaction(async (tx) => {
+			let added = false;
+			const response = await transaction(async (tx) => {
 				await lockApp(tx, app);
 				if (await one(tx, `SELECT 1 FROM public.recipients r JOIN public.quran_requests q ON q.recipient_id=r.id
           WHERE (r.normalized_phone=$1 OR regexp_replace(r.phone, '[^0-9]', '', 'g')=$1)
@@ -1906,8 +2023,11 @@ function uamEndpoint(config) {
 						district: data.district
 					})
 				]);
+				added = true;
 				return json({ accepted: true }, 202);
 			});
+			if (added) afterRequest(app, data.district);
+			return response;
 		}
 		if (route === "invitation-session") {
 			const data = await input(request, invitationSession);
@@ -1927,6 +2047,10 @@ function uamEndpoint(config) {
 		}
 		const db = database();
 		if (hostedPilot() && route !== "status" && route !== "register" && !active(await current(db, app, actor))) throw new HttpError(403, "forbidden");
+		if (app === "niche-of-truth" && route === "alerts") {
+			const row = await accessFor(db, app, actor, "Q02", null);
+			return alerts(request, app, row, actor.sessionId, actor.expiresAt);
+		}
 		if (app === "niche-of-truth" && route === "event-distribution") {
 			if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503, "quran_pilot_unavailable");
 			const data = await input(request, eventInput);
@@ -1964,7 +2088,7 @@ function uamEndpoint(config) {
 			const permission = route === "quran-register" ? "Q03" : route === "quran-summary" ? "Q01" : route === "quran-pending" ? "Q09" : "Q02";
 			if (route === "quran-register") {
 				const data = await input(request, quranRegistration);
-				return transaction(async (tx) => {
+				const response = await transaction(async (tx) => {
 					await lockApp(tx, app);
 					const row = await accessFor(tx, app, actor, permission, data.district);
 					if (!await allowRate(tx, `quran:register:${app}:${row.id}`, 600, 30)) throw new HttpError(429, "try_again_later");
@@ -2004,6 +2128,8 @@ function uamEndpoint(config) {
 						status: created.status
 					}, 201);
 				});
+				afterRequest(app, data.district);
+				return response;
 			}
 			const data = await input(request, quranRead);
 			return transaction(async (tx) => {
@@ -2063,7 +2189,11 @@ function uamEndpoint(config) {
 		}
 		if (route === "register") {
 			if (!actor.emailVerified && !localOtpOptional()) throw new HttpError(403, "email_verification_required");
-			const data = await input(request, registrationSchema(config));
+			const schema = registrationSchema(config);
+			const data = app === "niche-of-truth" ? {
+				...await input(request, schema.omit({ requestedRole: true })),
+				requestedRole: "WELL_WISHER"
+			} : await input(request, schema);
 			const destination = phone.safeParse(data.fields[config.contactField]);
 			if (!destination.success) throw new HttpError(400, "invalid_input");
 			const token = request.headers.get("cookie")?.split(";").map((value) => value.trim()).find((value) => value.startsWith("__Host-uam-invitation="))?.slice(22);
@@ -2191,7 +2321,7 @@ function uamEndpoint(config) {
           FROM uam.audit_events WHERE app_key=$1 ORDER BY id DESC LIMIT 100`, [app])).rows });
 			}
 			if (!permits(row, "users.list", row.scope)) throw new HttpError(403, "forbidden");
-			const result = await db.query(`SELECT id, state, requested_role, proposed_role, assigned_role, scope, mobile_verified_at IS NOT NULL AS mobile_verified,
+			const result = await db.query(`SELECT id, state, proposed_role, assigned_role, scope, mobile_verified_at IS NOT NULL AS mobile_verified,
         profile->>$4 AS name, created_at FROM uam.members WHERE app_key=$1 AND ($2='*' OR scope=$2) AND
         ($3 OR (assigned_role IS NULL OR assigned_role NOT IN ('ADMIN','SUPER_ADMIN')) AND proposed_role IS DISTINCT FROM 'ADMIN')
         AND ($5::boolean = false OR state='PENDING') ORDER BY (state='PENDING') DESC, created_at DESC, id LIMIT 100`, [
@@ -2286,7 +2416,7 @@ function uamEndpoint(config) {
 			const data = await input(request, change);
 			await transaction(async (tx) => {
 				await lockApp(tx, app);
-				if (hostedPilot() && data.operation !== "reject" && (data.operation !== "approve" || privileged(data.role))) throw new HttpError(403, "forbidden");
+				if (hostedPilot() && data.operation !== "reject" && (data.operation !== "approve" || data.role === "SUPER_ADMIN" || data.role === "ADMIN" && app !== "niche-of-truth")) throw new HttpError(403, "forbidden");
 				const row = await manage(tx, app, actor, true);
 				const target = await one(tx, `SELECT id, scope, state, assigned_role, proposed_role, mobile_verified_at FROM uam.members
           WHERE app_key=$1 AND id=$2 FOR UPDATE`, [app, data.target]);
@@ -2303,6 +2433,7 @@ function uamEndpoint(config) {
 					if (!await one(tx, `SELECT 1 FROM uam.members WHERE app_key=$1 AND id<>$2 AND state='ACTIVE' AND assigned_role='SUPER_ADMIN' LIMIT 1`, [app, target.id])) throw new HttpError(409, "last_super_admin");
 				}
 				if ("role" in data) {
+					if (app === "niche-of-truth" && (data.role === "SUPER_ADMIN" || data.role === "ADMIN" && row.role !== "SUPER_ADMIN")) throw new HttpError(403, "forbidden");
 					if (!config.scopes.includes(data.scope) || data.role === "SUPER_ADMIN" && data.scope !== "*") throw new HttpError(400, "invalid_scope");
 					if (!canManage(row, permission, data.scope, data.role)) throw new HttpError(403, "forbidden");
 					if (operation === "approve" && target.state === "ACTIVE" && target.assigned_role === data.role && target.scope === data.scope) return;

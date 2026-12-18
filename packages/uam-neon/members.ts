@@ -5,6 +5,7 @@ import { appScope, code, email, phone, registrationSchema, role, uuid, type AppC
 import { active, canManage, permits, privileged, hostedPilot, localOtpOptional, type Access } from '../uam-core/policy.ts';
 import { resendEmail, twilioVerify } from '../uam-delivery/providers.ts';
 import { identity, type Identity } from './auth.ts';
+import { alerts, afterRequest } from './alerts.ts';
 import { allowRate, database, digest, one, required, transaction } from './db.ts';
 import { eventInput, eventPermission, eventDistribution } from './event-distribution.ts';
 import { streetInput, streetPermission, streetDawa } from './street-dawa.ts';
@@ -121,7 +122,8 @@ export function uamEndpoint(config: AppConfig) {
         return allowRate(tx, `quran:public:${app}:phone:${data.phone}`, 3600, 5);
       });
       if (!allowed) throw new HttpError(429, 'try_again_later');
-      return transaction(async tx => {
+      let added=false;
+      const response=await transaction(async tx => {
         await lockApp(tx, app);
         const existing = await one(tx, `SELECT 1 FROM public.recipients r JOIN public.quran_requests q ON q.recipient_id=r.id
           WHERE (r.normalized_phone=$1 OR regexp_replace(r.phone, '[^0-9]', '', 'g')=$1)
@@ -138,9 +140,12 @@ export function uamEndpoint(config: AppConfig) {
         if (!created) throw new HttpError(503, 'service_unavailable');
         await tx.query('INSERT INTO uam.audit_events(app_key, trace_id, action, details) VALUES ($1,$2,$3,$4)',
           [app,trace,'quran_request_registered',JSON.stringify({request_id:created.id,source:'public',district:data.district})]);
+        added=true;
         // Uniform response avoids disclosing whether a matching person already exists.
         return json({ accepted: true }, 202);
       });
+      if(added)afterRequest(app,data.district);
+      return response;
     }
     if (route === 'invitation-session') {
       const data = await input(request, invitationSession);
@@ -159,6 +164,10 @@ export function uamEndpoint(config: AppConfig) {
     const db = database();
     if (hostedPilot() && route !== 'status' && route !== 'register' && !active(await current(db, app, actor))) throw new HttpError(403,'forbidden');
 
+    if(app==='niche-of-truth' && route==='alerts'){
+      const row=await accessFor(db,app,actor,'Q02',null);
+      return alerts(request,app,row,actor.sessionId,actor.expiresAt);
+    }
     if (app==='niche-of-truth' && route==='event-distribution') {
       if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503,'quran_pilot_unavailable');
       const data=await input(request,eventInput);
@@ -196,7 +205,7 @@ export function uamEndpoint(config: AppConfig) {
       const permission = route === 'quran-register' ? 'Q03' : route === 'quran-summary' ? 'Q01' : route === 'quran-pending' ? 'Q09' : 'Q02';
       if (route === 'quran-register') {
         const data = await input(request, quranRegistration);
-        return transaction(async tx => {
+        const response=await transaction(async tx => {
           await lockApp(tx, app);
           const row = await accessFor(tx, app, actor, permission, data.district);
           if (!await allowRate(tx, `quran:register:${app}:${row.id}`, 600, 30)) throw new HttpError(429, 'try_again_later');
@@ -216,6 +225,8 @@ export function uamEndpoint(config: AppConfig) {
           await audit(tx, app, trace, row.id, 'quran_request_registered', undefined, { request_id: created.id, source: 'assisted', district: data.district });
           return json({ reference: created.public_reference, status: created.status }, 201);
         });
+        afterRequest(app,data.district);
+        return response;
       }
       const data = await input(request, quranRead);
       return transaction(async tx => {
@@ -254,7 +265,10 @@ export function uamEndpoint(config: AppConfig) {
 
     if (route === 'register') {
       if (!actor.emailVerified && !localOtpOptional()) throw new HttpError(403, 'email_verification_required');
-      const data = await input(request, registrationSchema(config));
+      const schema = registrationSchema(config);
+      const data = app === 'niche-of-truth'
+        ? { ...await input(request, schema.omit({requestedRole:true})), requestedRole: 'WELL_WISHER' as const } // Legacy non-null field only. Never an assignment.
+        : await input(request, schema);
       const destination = phone.safeParse(data.fields[config.contactField]);
       if (!destination.success) throw new HttpError(400, 'invalid_input');
       const token = request.headers.get('cookie')?.split(';').map(value => value.trim())
@@ -338,7 +352,7 @@ export function uamEndpoint(config: AppConfig) {
         return json({ events: result.rows });
       }
       if (!permits(row, 'users.list', row.scope)) throw new HttpError(403, 'forbidden');
-      const result = await db.query(`SELECT id, state, requested_role, proposed_role, assigned_role, scope, mobile_verified_at IS NOT NULL AS mobile_verified,
+      const result = await db.query(`SELECT id, state, proposed_role, assigned_role, scope, mobile_verified_at IS NOT NULL AS mobile_verified,
         profile->>$4 AS name, created_at FROM uam.members WHERE app_key=$1 AND ($2='*' OR scope=$2) AND
         ($3 OR (assigned_role IS NULL OR assigned_role NOT IN ('ADMIN','SUPER_ADMIN')) AND proposed_role IS DISTINCT FROM 'ADMIN')
         AND ($5::boolean = false OR state='PENDING') ORDER BY (state='PENDING') DESC, created_at DESC, id LIMIT 100`, [app, row.scope, row.role === 'SUPER_ADMIN', config.displayNameField, hostedPilot()]);
@@ -396,7 +410,7 @@ export function uamEndpoint(config: AppConfig) {
       const data = await input(request, change);
       await transaction(async tx => {
         await lockApp(tx, app);
-        if (hostedPilot() && (data.operation !== 'reject' && (data.operation !== 'approve' || privileged(data.role)))) throw new HttpError(403,'forbidden');
+        if (hostedPilot() && (data.operation !== 'reject' && (data.operation !== 'approve' || data.role === 'SUPER_ADMIN' || (data.role === 'ADMIN' && app !== 'niche-of-truth')))) throw new HttpError(403,'forbidden');
         const row = await manage(tx, app, actor, true);
         const target = await one<Target>(tx, `SELECT id, scope, state, assigned_role, proposed_role, mobile_verified_at FROM uam.members
           WHERE app_key=$1 AND id=$2 FOR UPDATE`, [app, data.target]);
@@ -410,6 +424,7 @@ export function uamEndpoint(config: AppConfig) {
           if (!other) throw new HttpError(409, 'last_super_admin');
         }
         if ('role' in data) {
+          if (app === 'niche-of-truth' && (data.role === 'SUPER_ADMIN' || (data.role === 'ADMIN' && row.role !== 'SUPER_ADMIN'))) throw new HttpError(403, 'forbidden');
           if (!config.scopes.includes(data.scope) || (data.role === 'SUPER_ADMIN' && data.scope !== appScope)) throw new HttpError(400, 'invalid_scope');
           if (!canManage(row, permission, data.scope, data.role)) throw new HttpError(403, 'forbidden');
           if (operation === 'approve' && target.state === 'ACTIVE' && target.assigned_role === data.role && target.scope === data.scope) return;
