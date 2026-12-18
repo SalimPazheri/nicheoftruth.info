@@ -1,3 +1,4 @@
+import { InstallCard } from './InstallCard.tsx';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { appConfig, districts } from '../../../integrations/niche-of-truth/config.ts';
@@ -236,6 +237,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     </select></label>{status && <button className="subtle" disabled={busy} onClick={() => void run(async () => {
     localStorage.removeItem('nqt-owner'); sessionStorage.removeItem('nqt-open-ref'); await stopAlerts().catch(()=>{}); await api('auth', 'sign-out', {}); setView('home'); setChallenge(undefined); setStatus(null); setMode('sign-in'); setPublicHome(true);
   })}>{t("Sign out")}</button>}</div></header><main className={status?.active ? 'panel large' : 'panel'}>
+        {status !== undefined && <InstallCard/>}
         {error && <p className="error" role="alert">{t(error)}</p>}{notice && <p role="status">{t(notice)}</p>}{content}
   </main></>;
 }

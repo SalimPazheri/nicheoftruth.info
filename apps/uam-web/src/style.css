@@ -298,3 +298,14 @@ body header.nqt-brand-header.nqt-brand-public {
 .nqt-alerts>div{display:flex;justify-content:space-between;align-items:center}.nqt-alerts p{font-size:13px;margin:3px}.nqt-grouped .nqt-alerts button{height:auto;white-space:normal;min-height:36px}
 .nqt-grouped .nqt-toast{position:fixed;z-index:299;bottom:10vh;left:5vw;width:90vw;background:#103d49;color:white;border:1px solid #c49b48;padding:12px}
 
+
+.nqt-add{display:grid;grid-template-columns:42px minmax(0,1fr);gap:10px;align-items:center;background:#fffdf6;color:#103d49;border:1px solid #dccda5;border-radius:15px;padding:12px;margin:0 0 16px;font-size:15px;line-height:1.35}
+.nqt-add img{border-radius:9px}
+.nqt-add p{font-size:14px;color:#445859;margin:4px 0 0;overflow-wrap:anywhere}
+.nqt-add-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.nqt-add-actions button{width:auto;flex:1 1 auto;min-height:42px;padding:7px 10px;font-size:14px;white-space:normal}
+button.subtle.nqt-add-link{display:block;margin:0 auto 8px;border:none;background:transparent;text-decoration:underline;font-size:13px;min-height:36px;padding:4px}
+main .nqt-add .nqt-add-actions{display:grid;grid-template-columns:minmax(0,1fr) auto}
+main .nqt-add .nqt-add-actions button{width:auto;min-width:0;padding:7px 9px;font-size:14px}
+main .nqt-add .nqt-add-actions button.subtle{background:transparent;color:#103d49;border:1px solid #c7cdc8}
+main .nqt-add-actions button:only-child{grid-column:1/-1}
