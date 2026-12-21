@@ -15,3 +15,21 @@
  body:has(.nqt-post-sheet)>:not(.nqt-post-sheet),.nqt-label-dialog::backdrop{display:none!important}
  .nqt-post-sheet{position:static;page:nqtSticker}
 }
+
+/* Keep printing distinct from the stock-changing confirmation. */
+.nqt-quran button.nqt-print-address {
+  background:#fff;
+  color:#103d49;
+  border:1.5px solid #175b65;
+  box-shadow:none;
+  font-weight:650;
+  min-height:44px;
+}
+.nqt-quran button.nqt-print-address:is(:hover,:active) {
+  background:#e6f3f1;
+  color:#103d49;
+}
+.nqt-quran button.nqt-print-address:focus-visible {
+  outline:3px solid #167881;
+  outline-offset:3px;
+}

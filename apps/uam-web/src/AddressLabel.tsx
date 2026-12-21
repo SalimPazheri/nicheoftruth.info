@@ -6,7 +6,7 @@ type Recipient={full_name:string;district:string;postal_pin?:string;delivery_add
 export function AddressLabel({recipient:r}:{recipient:Recipient}){
  const [open,setOpen]=useState(false);
  return <>
-   <button type="button" className="subtle" onClick={()=>setOpen(true)}>Print address sticker</button>
+   <button type="button" className="nqt-print-address" onClick={()=>setOpen(true)}>Print address sticker</button>
    {open&&createPortal(<Preview recipient={r} close={()=>setOpen(false)}/>,document.body)}
  </>;
 }
