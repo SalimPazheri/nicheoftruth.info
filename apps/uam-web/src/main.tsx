@@ -129,6 +129,14 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     <button type="submit" disabled={busy}>{t('Verify code')}</button>
   </form>;
 
+  const brand = <div className="nqt-brand"><img className="nqt-brand-logo" src="/nqt-brand-logo.png" alt=""/><div className="nqt-brand-copy"><span className="nqt-brand-name">Niche of Truth</span><span className="nqt-brand-tagline">Guide to Salvation</span></div></div>;
+  const accountActions = <div className="header-actions">
+    <label className="nqt-language"><span aria-hidden="true">🌐</span><select aria-label={t('Language')} value={locale} onChange={event => setLocale(event.target.value as Locale)}>
+      {locales.map(code => <option key={code} value={code}>{languageNames[code]}</option>)}
+    </select></label>{status && <button className="subtle" disabled={busy} onClick={() => void run(async () => {
+    localStorage.removeItem('nqt-owner'); sessionStorage.removeItem('nqt-open-ref'); await stopAlerts().catch(()=>{}); await api('auth', 'sign-out', {}); setView('home'); setChallenge(undefined); setStatus(null); setMode('sign-in'); setPublicHome(true);
+  })}>{t("Sign out")}</button>}</div>;
+  let dashboard = false;
   let content: ReactNode;
   const privileged = status?.role === 'ADMIN' || status?.role === 'SUPER_ADMIN';
   const canViewSite = privileged || status?.permissions.some(permission => ['feedback.read','guides.read','guides.manage'].includes(permission));
@@ -228,15 +236,11 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     const state = status.state === 'PENDING' ? 'Pending approval' : status.state === 'REJECTED' ? 'Request declined' : status.state === 'SUSPENDED' ? 'Account suspended' : 'Account deactivated';
     content = <><h1>{t(state)}</h1><p>{t(status.signupPreview ? 'Local signup test complete. This test account has no application access.' : status.state === 'PENDING' ? (otpRequired ? 'Your email and mobile are verified. A reviewer will decide your access request.' : 'Your access request is pending administrator approval.') : 'Contact an administrator for help with your access.')}</p><button disabled={busy} onClick={() => void run(refresh)}>{t("Check status")}</button></>;
   } else {
-    content = <Dashboard role={status.role} permissions={status.permissions} privileged={privileged} canViewSite={!!canViewSite} view={view} setView={setView} busy={busy} refresh={() => void run(refresh)} />;
+    dashboard = true;
+    content = <Dashboard brand={brand} accountActions={accountActions} role={status.role} permissions={status.permissions} privileged={privileged} canViewSite={!!canViewSite} view={view} setView={setView} busy={busy} refresh={() => void run(refresh)} />;
   }
 
-  return <><header className={status?.active ? 'nqt-brand-header' : 'nqt-brand-header nqt-brand-public'}><div className="nqt-brand"><img className="nqt-brand-logo" src="/nqt-brand-logo.png" alt=""/><div className="nqt-brand-copy"><span className="nqt-brand-name">Niche of Truth</span><span className="nqt-brand-tagline">Guide to Salvation</span></div></div><img className="nqt-header-book" src="/nqt-quran.png" alt=""/><div className="header-actions">
-    <label className="nqt-language"><span aria-hidden="true">🌐</span><select aria-label={t('Language')} value={locale} onChange={event => setLocale(event.target.value as Locale)}>
-      {locales.map(code => <option key={code} value={code}>{languageNames[code]}</option>)}
-    </select></label>{status && <button className="subtle" disabled={busy} onClick={() => void run(async () => {
-    localStorage.removeItem('nqt-owner'); sessionStorage.removeItem('nqt-open-ref'); await stopAlerts().catch(()=>{}); await api('auth', 'sign-out', {}); setView('home'); setChallenge(undefined); setStatus(null); setMode('sign-in'); setPublicHome(true);
-  })}>{t("Sign out")}</button>}</div></header><main className={status?.active ? 'panel large' : 'panel'}>
+  return <>{!dashboard && <header className={status?.active ? 'nqt-brand-header' : 'nqt-brand-header nqt-brand-public'}>{brand}<img className="nqt-header-book" src="/nqt-quran.png" alt=""/>{accountActions}</header>}<main className={status?.active ? 'panel large' : 'panel'}>
         {status !== undefined && <InstallCard/>}
         {error && <p className="error" role="alert">{t(error)}</p>}{notice && <p role="status">{t(notice)}</p>}{content}
   </main></>;

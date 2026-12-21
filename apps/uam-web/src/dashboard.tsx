@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import type { Role } from '../../../packages/uam-contracts/index.ts';
 import { permissionGroups } from '../../../integrations/niche-of-truth/permission-catalog.ts';
 import { QuranScreen, quranMenus, type QuranView } from './quran.tsx';
@@ -12,8 +12,8 @@ import { api, message } from './client.ts';
 import { useLocale } from './locale.ts';
 
 export type DashboardView = 'home' | 'users' | 'pending' | 'roles' | 'audit' | 'site' | QuranView | OperationView | StreetView | 'D05' | 'D07' | 'D08' | 'D09' | 'group-quran' | 'group-stock' | 'group-street' | 'group-admin';
-type Props = { role?: Role; permissions: string[]; privileged: boolean; canViewSite: boolean; view: DashboardView; setView: (view: DashboardView) => void; busy: boolean; refresh: () => void };
-export function Dashboard({ role, permissions, privileged, canViewSite, view, setView, busy, refresh }: Props) {
+type Props = { brand: ReactNode; accountActions: ReactNode; role?: Role; permissions: string[]; privileged: boolean; canViewSite: boolean; view: DashboardView; setView: (view: DashboardView) => void; busy: boolean; refresh: () => void };
+export function Dashboard({ brand, accountActions, role, permissions, privileged, canViewSite, view, setView, busy, refresh }: Props) {
   const { t } = useLocale();
   const superAdmin = role === 'SUPER_ADMIN';
   const can = (p: string) => superAdmin || permissions.includes(p);
@@ -63,12 +63,12 @@ export function Dashboard({ role, permissions, privileged, canViewSite, view, se
   return <div className="nqt-dashboard nqt-grouped">
     <nav className="nqt-topbar" aria-label="Main navigation">
       <button aria-expanded={menuOpen} onClick={()=>{setAlertsOpen(false);setMenuOpen(v=>!v)}}>
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>{t('Menu')}
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg><span>{t('Menu')}</span>
       </button>
-      <strong>Niche of Truth</strong>
+      {brand}
       {can('Q02') && <Alerts show={alertsOpen} toggle={value=>{setMenuOpen(false);setAlertsOpen(value)}} open={()=>setView('quran-requests')}/>}
     </nav>
-    {menuOpen&&<nav className="nqt-module-menu" aria-label="Modules">{groups.filter(g=>g.items.length || (g.id==='group-street'&&pendingStreet.length)).map(g=><button key={g.id} className="subtle" onClick={()=>{setMenuOpen(false);setView(g.id);}}>{t(g.title)}</button>)}<button className="subtle" disabled={busy} onClick={refresh}>{t('Check session')}</button></nav>}
+    {menuOpen&&<nav className="nqt-module-menu" aria-label="Modules">{groups.filter(g=>g.items.length || (g.id==='group-street'&&pendingStreet.length)).map(g=><button key={g.id} className="subtle" onClick={()=>{setMenuOpen(false);setView(g.id);}}>{t(g.title)}</button>)}<button className="subtle" disabled={busy} onClick={refresh}>{t('Check session')}</button>{accountActions}</nav>}
     {(view==='S07'||view==='D06')&&(can('S07')||can('D06')) ? <TransferScreen key={view} regular={can('S07')} event={can('D06')}/> : eventDistribution ? <EventDistributionScreen key={eventDistribution.id} view={eventDistribution.id}/> : street ? <StreetScreen key={street.id} view={street.id}/> : operation && (operation.id==='Q05'||operation.id==='Q07'||operation.id==='Q08') ? <DistributionChoice key={operation.id} view={operation.id}/> : operation ? <OperationsScreen key={operation.id} view={operation.id}/> : quran ? <QuranScreen key={quran.id} view={quran.id}/> : selected ? <><h1>{t(selected.title)}</h1><Admin key={view} pendingOnly={view === 'pending'} view={selected.id === 'site' ? 'site' : 'people'} section={selected.id === 'users' || selected.id === 'roles' || selected.id === 'audit' ? selected.id : undefined} role={role} permissions={permissions} /></> : onGroup&&group ? <><h1>{t(group.title)}</h1><div className="nqt-modules">{group.items.map(card)}</div>{group.id==='group-street'&&pendingStreet.length>0&&<p className="nqt-pending-note">Not operational yet: {pendingStreet.map(i=>t(i.label)).join(' · ')}</p>}</> : <>
       <div className="nqt-welcome"><span>{t('Welcome back')}</span><h1>{t('Main Dashboard')}</h1><p>{role ? t(role) : t('Access approved')}</p></div>
       {canList && <div className="nqt-stats"><button className="nqt-stat" onClick={() => setView('users')}><strong>{counts?.total ?? '—'}</strong>{t('Total users')}</button><button className="nqt-stat" onClick={() => setView('pending')}><strong>{counts?.pending ?? '—'}</strong>{t('Pending requests')}</button></div>}
