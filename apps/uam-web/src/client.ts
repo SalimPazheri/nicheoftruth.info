@@ -12,6 +12,7 @@ export async function api<T>(area: 'auth' | 'uam' | 'site', route: string, body?
 }
 
 const messages: Record<string, string> = {
+  permissions_stale: 'Reload the page and review the latest role permissions before saving.',
   pilot_restricted: 'Existing staff and Quran operations only.',
   sign_in_failed: 'Sign-in failed. Check your credentials and verify your email before trying again.',
   preview_sign_in_failed: 'Use an account created during this preview session. If the server restarted, request access again.',

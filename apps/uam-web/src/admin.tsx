@@ -126,7 +126,7 @@ function People({ role, permissions, section, pendingOnly }: Props) {
       </div>)}
       <div className="actions"><button disabled={busy || !draft} onClick={() => {
         if (!window.confirm('Save permissions for ' + selectedRole + '? This affects all users with this role.')) return;
-        void run(async () => { await api('uam','permissions',{role:selectedRole,permissions:selectedPermissions}); await load(); setDraft(null); },'Permissions saved.');
+        void run(async () => { await api('uam','permissions',{role:selectedRole,permissions:selectedPermissions,expected:grid.filter(p=>p.role===selectedRole).map(p=>p.permission)}); await load(); setDraft(null); },'Permissions saved.');
       }}>{t('Save permissions')}</button></div>
       </>}
     </section>}{superAdmin && (!section || section === 'audit') && <section><h2>{t("Audit log")}</h2><button className="subtle" disabled={busy} onClick={() => void run(async () => {

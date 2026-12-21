@@ -142,7 +142,7 @@ function endpoint$1(handler) {
 			if (process.env.VERCEL || process.env.VERCEL_ENV) {
 				if (!hostedPilot() || new URL(request.url).origin !== appOrigin()) throw new HttpError(503, "pilot_configuration_required");
 				const path = new URL(request.url).pathname;
-				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(learning-topics|alerts|status|register|admin|member-detail|member-change|public-quran-register|quran-(edit|operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
+				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(learning-topics|alerts|status|register|admin|permissions|member-detail|member-change|public-quran-register|quran-(edit|operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
 			}
 			return await handler(request, trace);
 		} catch (error) {
@@ -1523,7 +1523,8 @@ z.discriminatedUnion("operation", [z.strictObject({
 })]);
 z.strictObject({
 	role: role.exclude(["SUPER_ADMIN"]),
-	permissions: z.array(z.string().max(100)).max(100)
+	permissions: z.array(z.string().max(100)).max(100),
+	expected: z.array(z.string().max(100)).max(100).optional()
 });
 z.strictObject({ token: z.string().regex(/^[\da-f-]{36}\.[\w-]{43}$/) });
 const permissionKeys = [

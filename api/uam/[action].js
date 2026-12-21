@@ -1586,7 +1586,7 @@ function endpoint$1(handler) {
 			if (process.env.VERCEL || process.env.VERCEL_ENV) {
 				if (!hostedPilot() || new URL(request.url).origin !== appOrigin()) throw new HttpError(503, "pilot_configuration_required");
 				const path = new URL(request.url).pathname;
-				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(learning-topics|alerts|status|register|admin|member-detail|member-change|public-quran-register|quran-(edit|operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
+				if (!(/* @__PURE__ */ new RegExp("^/api/(auth/(sign-in|sign-out|sign-up|forgot-password|reset-password|resend-email|send-email-code|verify-email-code)|uam/(learning-topics|alerts|status|register|admin|permissions|member-detail|member-change|public-quran-register|quran-(edit|operations|register|summary|requests|pending)|event-distribution|street-dawa))$")).test(path)) throw new HttpError(403, "pilot_restricted");
 			}
 			return await handler(request, trace);
 		} catch (error) {
@@ -2989,10 +2989,10 @@ async function elevated(db, app, actor, row) {
 		row.mobile
 	]);
 }
-async function manage(db, app, actor, pendingReview = false) {
+async function manage(db, app, actor, pilotSessionAllowed = false) {
 	const row = await current(db, app, actor);
 	if (!active(row) || !privileged(row.role)) throw new HttpError(403, "forbidden");
-	if (!(pendingReview && hostedPilot()) && !localOtpOptional() && !await elevated(db, app, actor, row)) throw new HttpError(403, "step_up_required");
+	if (!(pilotSessionAllowed && hostedPilot()) && !localOtpOptional() && !await elevated(db, app, actor, row)) throw new HttpError(403, "step_up_required");
 	return row;
 }
 async function accessFor(db, app, actor, permission, scope) {
@@ -3045,7 +3045,8 @@ const change = z.discriminatedUnion("operation", [z.strictObject({
 })]);
 const permissionChange = z.strictObject({
 	role: role.exclude(["SUPER_ADMIN"]),
-	permissions: z.array(z.string().max(100)).max(100)
+	permissions: z.array(z.string().max(100)).max(100),
+	expected: z.array(z.string().max(100)).max(100).optional()
 });
 const invitationSession = z.strictObject({ token: z.string().regex(/^[\da-f-]{36}\.[\w-]{43}$/) });
 function inviteSignature(app, id) {
@@ -3480,7 +3481,7 @@ function uamEndpoint(config) {
 				config.displayNameField,
 				hostedPilot()
 			]);
-			const grid = !hostedPilot() && row.role === "SUPER_ADMIN" ? (await db.query("SELECT role, permission FROM uam.role_permissions WHERE app_key=$1 ORDER BY role,permission", [app])).rows : [];
+			const grid = (!hostedPilot() || app === "niche-of-truth") && row.role === "SUPER_ADMIN" ? (await db.query("SELECT role, permission FROM uam.role_permissions WHERE app_key=$1 ORDER BY role,permission", [app])).rows : [];
 			return json({
 				members: result.rows,
 				grid,
@@ -3546,8 +3547,14 @@ function uamEndpoint(config) {
 			if (data.permissions.some((permission) => !config.permissions.includes(permission))) throw new HttpError(400, "invalid_permission");
 			await transaction(async (tx) => {
 				await lockApp(tx, app);
-				const row = await manage(tx, app, actor);
+				const pilot = hostedPilot() && app === "niche-of-truth";
+				const row = await manage(tx, app, actor, pilot);
 				if (row.role !== "SUPER_ADMIN") throw new HttpError(403, "forbidden");
+				if (pilot || data.expected) {
+					const saved = await tx.query("SELECT permission FROM uam.role_permissions WHERE app_key=$1 AND role=$2", [app, data.role]);
+					const expected = new Set(data.expected);
+					if (!data.expected || saved.rows.length !== expected.size || saved.rows.some((p) => !expected.has(p.permission))) throw new HttpError(409, "permissions_stale");
+				}
 				await tx.query("DELETE FROM uam.role_permissions WHERE app_key=$1 AND role=$2", [app, data.role]);
 				await tx.query("INSERT INTO uam.role_permissions(app_key,role,permission) SELECT $1,$2,unnest($3::text[])", [
 					app,
