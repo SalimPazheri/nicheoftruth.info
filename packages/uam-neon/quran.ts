@@ -21,7 +21,7 @@ export const deliveryRegistration = z.strictObject({
 }).refine(d => (d.topic === 'others') === !!d.topicText, 'Specify your topic only for Others').refine(d => !d.forFriend || (!!d.requesterName && !!d.requesterPhone), 'Requester details required');
 export const quranRead = z.strictObject({
   reference:z.string().trim().max(100).optional(),
-  status:z.enum(['ALL','PENDING','SUBMITTED','NO_STOCK','ASSIGNED','CONTACTED','AWAITING_COLLECTION','DELIVERED','COLLECTED','CANCELLED']).optional(),
+  status:z.enum(['ALL','PENDING','SUBMITTED','NO_STOCK','ASSIGNED','CONTACTED','AWAITING_COLLECTION','POSTED','DELIVERED','COLLECTED','CANCELLED']).optional(),
   sort:z.enum(['SUBMITTED','ASSIGNED','NEWEST','OLDEST']).optional(),
   page:z.number().int().min(0).max(100000).optional(),
 });
@@ -33,3 +33,15 @@ export const requestWindow = `
   ORDER BY CASE WHEN $6::text IN ('SUBMITTED','ASSIGNED') AND q.status::text=$6 THEN 0 ELSE 1 END,
     CASE WHEN $6='OLDEST' THEN q.created_at END ASC, q.created_at DESC, q.id
   LIMIT 101 OFFSET $7::int`;
+
+// STOCKIST remains the inventory source. A postal handover closes the reservation
+// but is not proof that the addressee received the parcel.
+export const postalNote='NQT: postal dispatch';
+export const requestLedger=`(
+ SELECT x.id,x.public_reference,x.created_at,x.recipient_id,
+   CASE WHEN m.request_id IS NOT NULL THEN 'POSTED' ELSE x.status::text END AS status,
+   CASE WHEN m.request_id IS NOT NULL THEN 'BY_POST' ELSE x.method::text END AS method
+ FROM public.quran_requests x
+ LEFT JOIN (SELECT DISTINCT request_id FROM public.inventory_movements
+            WHERE kind='HANDOVER' AND note='${postalNote}') m ON m.request_id=x.id
+) q`;

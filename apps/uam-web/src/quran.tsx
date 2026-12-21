@@ -110,7 +110,7 @@ export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicInta
           <option value="ALL">{pending?'All pending':'All statuses'}</option>
           {!pending&&<><option value="PENDING">Pending (all open)</option><option value="SUBMITTED">Submitted</option><option value="NO_STOCK">No stock</option></>}
           <option value="ASSIGNED">Assigned</option><option value="CONTACTED">Contacted</option><option value="AWAITING_COLLECTION">Awaiting collection</option>
-          {!pending&&<><option value="DELIVERED">Delivered</option><option value="COLLECTED">Collected</option><option value="CANCELLED">Cancelled</option></>}
+          {!pending&&<><option value="POSTED">Posted</option><option value="DELIVERED">Delivered</option><option value="COLLECTED">Collected</option><option value="CANCELLED">Cancelled</option></>}
         </select></label>
         <label>Sort by<select value={filters.sort} onChange={e=>void load({...filters,sort:e.target.value,page:0})}>
           {!pending&&<option value="SUBMITTED">Submitted first</option>}

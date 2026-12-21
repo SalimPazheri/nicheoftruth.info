@@ -1,3 +1,4 @@
+import {requestLedger} from '../packages/uam-neon/quran.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { operations, operationPermission, inScope } from '../packages/uam-neon/quran-operations.ts';
@@ -58,6 +59,12 @@ test('isolated PostgreSQL stock cycle: reserve, delegate, deliver once, replay r
     for(const [id,district] of [[first,'Kozhikode'],[second,'Kozhikode'],[third,'Kannur']])await db.query(`INSERT INTO public.stockists(id,title,district,locality,contact_name,contact_phone) VALUES($1,'Fixture stockist',$2,'Fixture','Fixture','+919876543210')`,[id,district]);
     for(const id of [recipient,recipient2])await db.query(`INSERT INTO public.recipients(id,full_name,district,area,phone) VALUES($1,'Fixture recipient','Kozhikode','Fixture','+919876543211')`,[id]);
     for(const [id,person] of [[request,recipient],[request2,recipient2]])await db.query(`INSERT INTO public.quran_requests(id,recipient_id,requester_name,requester_phone,for_friend,consent_recorded_at,method,status) VALUES($1,$2,'Fixture','+919876543211',false,now(),'STOCKIST','SUBMITTED')`,[id,person]);
+    const mailing=randomUUID(),person=randomUUID();
+    await db.query("INSERT INTO public.recipients(id,full_name,district,area,phone) VALUES($1,'Test','Kozhikode','PIN 673001 · Quran with Tamil','+919876543211')",[person]);
+    await db.query("INSERT INTO public.quran_requests(id,recipient_id,requester_name,requester_phone,for_friend,consent_recorded_at,method,status) VALUES($1,$2,'Test','+919876543211',false,now(),'STOCKIST','SUBMITTED')",[mailing,person]);
+    const eventId=randomUUID(),eventRequest=randomUUID();
+    await db.query("INSERT INTO public.street_dawa_events(id,title,district,location,event_date) VALUES($1,'Test','Kozhikode','Test',current_date)",[eventId]);
+    await db.query("INSERT INTO public.quran_requests(id,recipient_id,requester_name,requester_phone,for_friend,consent_recorded_at,method,status,event_id) VALUES($1,$2,'Test','+919876543211',false,now(),'STREET_DAWA','ASSIGNED',$3)",[eventRequest,person,eventId]);
     await db.exec('SET ROLE localhost_access');
     const receipt={operation:'receive',opId:randomUUID(),stockistId:first,quantity:10,note:'Test receipt'};
     await execute(receipt);await execute(receipt);assert.deepEqual(await balance(first),{on_hand:10,reserved:0});
@@ -73,5 +80,18 @@ test('isolated PostgreSQL stock cycle: reserve, delegate, deliver once, replay r
     const districtAdmin={...admin,role:'ADMIN' as const,scope:'Kozhikode',permissions:['S07']};
     await assert.rejects(mutate({operation:'transfer',stockistId:first,destinationId:third,quantity:1,note:'Forbidden transfer'},districtAdmin),/forbidden/);assert.deepEqual(await balance(first),{on_hand:6,reserved:0});
     assert.equal((await db.query('SELECT request_id FROM public.handovers WHERE request_id=$1',[request])).rows.length,1);
+    await mutate({operation:'assign',requestId:mailing,stockistId:second,crossDistrict:false});
+    const post={opId:randomUUID(),operation:'post',requestId:mailing,stockistId:second,dispatchConfirmed:true};
+    await assert.rejects(execute({...post,requestId:eventRequest}),/event_not_supported/);
+    assert(!operations.safeParse({...post,dispatchConfirmed:false}).success);
+    await assert.rejects(execute({...post,stockistId:first}),/stockist_changed/);
+    await assert.rejects(execute(post,volunteer,volunteerIdentity),/forbidden/);
+    assert.deepEqual(await balance(second),{on_hand:3,reserved:1});
+    await execute(post);await execute(post);
+    await assert.rejects(execute({...post,opId:randomUUID()}),/request_not_assignable/);
+    await assert.rejects(mutate({operation:'deliver',requestId:mailing,physicallyConfirmed:true}),/request_not_assignable/);
+    assert.deepEqual(await balance(second),{on_hand:2,reserved:0});
+    assert.deepEqual((await db.query(`SELECT status,method FROM ${requestLedger} WHERE id=$1`,[mailing])).rows,[{status:'POSTED',method:'BY_POST'}]);
+    assert.deepEqual((await db.query(`SELECT status,method FROM ${requestLedger} WHERE id=$1`,[request])).rows,[{status:'DELIVERED',method:'STOCKIST'}]);
   }finally{await db.close();}
 });

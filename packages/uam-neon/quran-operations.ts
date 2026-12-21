@@ -6,7 +6,7 @@ import { permits, type Access } from '../uam-core/policy.ts';
 import type { Identity } from './auth.ts';
 import { one } from './db.ts';
 import { HttpError } from './http.ts';
-import { quranDistricts } from './quran.ts';
+import { quranDistricts, postalNote } from './quran.ts';
 
 const text = (n:number) => z.string().trim().min(1).max(n);
 import {lookupPin,parseDelivery,rankStockists} from './postal-directory.ts';
@@ -24,13 +24,14 @@ export const operations = z.discriminatedUnion('operation', [
   z.strictObject({operation:z.literal('reassign'),opId,requestId:uuid,stockistId:uuid,crossDistrict:z.boolean()}),
   z.strictObject({operation:z.literal('cancel'),opId,requestId:uuid}),
   z.strictObject({operation:z.literal('delegate'),opId,requestId:uuid,memberId:uuid}),
+  z.strictObject({operation:z.literal('post'),opId,requestId:uuid,stockistId:uuid,dispatchConfirmed:z.literal(true)}),
   z.strictObject({operation:z.literal('deliver'),opId,requestId:uuid,physicallyConfirmed:z.literal(true)}),
 ]);
 export type Operation = z.infer<typeof operations>;
 type Actor = Access & {id:string};
 type Stock = {id:string;title:string;district:string;locality:string;active:boolean;is_prime:boolean;on_hand:number;reserved:number;stockist_type:string};
 type Req = {id:string;recipient_id:string;district:string;stockist_id:string|null;status:string;method:string};
-export const operationPermission = (d:Operation):string => d.operation==='list'?d.view:({create:'S03',prime:'S04',receive:'S05',transfer:'S07',assign:'Q05',reassign:'Q08',cancel:'Q08',delegate:'Q06',deliver:'Q07'} as const)[d.operation];
+export const operationPermission = (d:Operation):string => d.operation==='list'?d.view:({create:'S03',prime:'S04',receive:'S05',transfer:'S07',assign:'Q05',reassign:'Q08',cancel:'Q08',delegate:'Q06',deliver:'Q07',post:'Q07'} as const)[d.operation];
 export function inScope(row:Access, permission:string, value:string) {
   const canonical=quranDistricts.find(d=>d.toLowerCase()===value.trim().toLowerCase());
   return canonical ? permits(row,permission,canonical) : postalDistricts.has(value) && permits(row,permission,value);
@@ -57,7 +58,9 @@ export async function stockOperations(tx:PoolClient, app:string, row:Actor, iden
     }
     const stockists=(view==='Q06'||view==='Q07')?[]:(await tx.query<Stock>(`SELECT ${stockCols} FROM public.stockists WHERE ($1='*' OR lower(trim(district))=lower($1)) ORDER BY district,title`,[scope])).rows;
     if(view.startsWith('S')) return {stockists};
-    const items=(await tx.query(`SELECT q.id,q.public_reference,q.status::text AS status,r.full_name,r.district,r.area,q.stockist_id,s.title AS stockist_title, a.member_id AS assigned_member_id
+    const print=view==='Q07'&&permits(row,'Q11',row.scope);
+    const address=print&&(await tx.query("SELECT has_column_privilege('public.recipients','address','SELECT') AS ok")).rows[0]?.ok;
+    const items=(await tx.query(`SELECT ${address?'r.address':'NULL::text'} AS delivery_address,q.id,q.public_reference,q.status::text AS status,r.full_name,r.district,r.area,q.stockist_id,s.title AS stockist_title, a.member_id AS assigned_member_id
       FROM public.quran_requests q JOIN public.recipients r ON r.id=q.recipient_id LEFT JOIN public.stockists s ON s.id=q.stockist_id
       LEFT JOIN public.nqt_uam_delivery_assignments a ON a.request_id=q.id AND a.app_key=$2
       WHERE q.method='STOCKIST' AND ($1='*' OR (lower(trim(r.district))=lower($1) AND (s.id IS NULL OR lower(trim(s.district))=lower($1))))
@@ -72,6 +75,7 @@ export async function stockOperations(tx:PoolClient, app:string, row:Actor, iden
     }
     for(const item of items){
       const info=parseDelivery(item.area);
+      if(print){item.can_print=true;item.postal_pin=info?.pin}
       if(!info)continue;
       item.area=item.district;
       item.translation_language=info.language;
@@ -127,10 +131,12 @@ export async function stockOperations(tx:PoolClient, app:string, row:Actor, iden
         await release(s,r);await tx.query(`UPDATE public.quran_requests SET status='CANCELLED' WHERE id=$1`,[r.id]);await tx.query('DELETE FROM public.nqt_uam_delivery_assignments WHERE request_id=$1',[r.id]);
       } else {
         if(row.role==='VOLUNTEER'&&!await one(tx,'SELECT 1 FROM public.nqt_uam_delivery_assignments WHERE request_id=$1 AND app_key=$2 AND member_id=$3',[r.id,app,row.id]))deny();
+        const postal=data.operation==='post';
+        if(postal&&data.stockistId!==s.id)conflict('stockist_changed');
         await reservation(s,r);if(s.on_hand<1)conflict('insufficient_stock');
         if(await one(tx,'SELECT 1 FROM public.handovers WHERE recipient_id=$1 OR request_id=$2',[r.recipient_id,r.id]))conflict('recipient_already_received');
-        await tx.query(`INSERT INTO public.handovers(request_id,recipient_id,method,confirmed_by,notes) VALUES($1,$2,'STOCKIST',$3,'Physical delivery confirmed in UAM')`,[r.id,r.recipient_id,actor]);
-        await tx.query('UPDATE public.stockists SET on_hand=on_hand-1,reserved=reserved-1 WHERE id=$1',[s.id]);await move(s.id,'HANDOVER',-1,r.id,'Physical handover');
+        await tx.query(`INSERT INTO public.handovers(request_id,recipient_id,method,confirmed_by,notes) VALUES($1,$2,'STOCKIST',$3,$4)`,[r.id,r.recipient_id,actor,postal?'Parcel handed to postal service':'Physical delivery confirmed in UAM']);
+        await tx.query('UPDATE public.stockists SET on_hand=on_hand-1,reserved=reserved-1 WHERE id=$1',[s.id]);await move(s.id,'HANDOVER',-1,r.id,postal?postalNote:'Physical handover');
         await tx.query(`UPDATE public.quran_requests SET status='DELIVERED',completed_at=now() WHERE id=$1`,[r.id]);
         await tx.query('DELETE FROM public.nqt_uam_delivery_assignments WHERE request_id=$1',[r.id]);
       }

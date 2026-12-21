@@ -12,7 +12,7 @@ import { streetInput, streetPermission, streetDawa } from './street-dawa.ts';
 import { operations, operationPermission, stockOperations } from './quran-operations.ts';
 import {districtKey} from './postal.ts';
 import {lookupPin,parseDelivery} from './postal-directory.ts';
-import { deliveryRegistration, quranRead, requestWindow, quranDistricts } from './quran.ts';
+import { deliveryRegistration, quranRead, requestLedger, requestWindow, quranDistricts } from './quran.ts';
 import { action, appOrigin, assertReady, endpoint, guard, HttpError, input, json, networkKey } from './http.ts';
 
 type Member = Access & { id: string; mobile: string; mobile_verified_at: Date | null; security_version: number };
@@ -255,7 +255,7 @@ export function uamEndpoint(config: AppConfig) {
         const scope = row.role === 'SUPER_ADMIN' ? '*' : row.scope;
         if (scope !== '*' && !quranDistricts.includes(scope)) throw new HttpError(403, 'forbidden');
         if (route === 'quran-summary') {
-          const counts = (await tx.query(`SELECT q.status::text AS status, count(*)::int AS total FROM public.quran_requests q
+          const counts = (await tx.query(`SELECT q.status::text AS status, count(*)::int AS total FROM ${requestLedger}
             JOIN public.recipients r ON r.id=q.recipient_id WHERE ($1='*' OR lower(trim(r.district))=lower($1)) GROUP BY q.status ORDER BY q.status`, [scope])).rows;
           return json({ counts });
         }
@@ -267,17 +267,19 @@ export function uamEndpoint(config: AppConfig) {
           r.full_name,r.district,r.area,${canReadAddress?'r.address':'NULL::text'} AS delivery_address,CASE WHEN $3::boolean THEN
             (SELECT coalesce(rt.custom_text,lt.label) FROM uam.request_topics rt JOIN uam.learning_topics lt ON lt.code=rt.topic WHERE rt.request_id=q.id::text)
             ELSE NULL END AS learning,CASE WHEN $3::boolean THEN r.phone ELSE NULL END AS phone
-          FROM public.quran_requests q JOIN public.recipients r ON r.id=q.recipient_id
+          FROM ${requestLedger} JOIN public.recipients r ON r.id=q.recipient_id
           WHERE ($1='*' OR lower(trim(r.district))=lower($1)) AND (NOT $2::boolean OR q.status IN ('ASSIGNED','CONTACTED','AWAITING_COLLECTION'))
           AND ($4::text='' OR q.public_reference=$4) ${requestWindow}`,
           [scope,route==='quran-pending',contact,data.reference ?? '',data.status??'ALL',
             data.sort??(route==='quran-pending'?'ASSIGNED':'SUBMITTED'),(data.page??0)*100])).rows;
         for(const item of items) {
           const info=parseDelivery(item.area);
-          if(!info){delete item.delivery_address;continue}
+          if(contact&&['STOCKIST','BY_POST'].includes(item.method)&&item.status!=='CANCELLED')item.can_print=true;
+          if(!info)continue;
+          if(contact)item.postal_pin=info.pin;
           item.translation_language=info.language;
           item.area=contact?'PIN '+info.pin:'';
-          if(item.delivery_address)item.delivery_address+=', PIN '+info.pin;
+          
         }
         return json({ items: items.slice(0,100), truncated: items.length>100 });
       });

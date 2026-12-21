@@ -1,9 +1,10 @@
+import {AddressLabel} from './AddressLabel.tsx';
 import {Fragment,useState} from 'react';
 import './request-table.css';
 
 export type RequestItem = {
   id:string; public_reference:string; status:string; method:string; full_name:string;
-  district:string; area:string; delivery_address?:string; translation_language?:string;
+  district:string; area:string; delivery_address?:string;postal_pin?:string;can_print?:boolean; translation_language?:string;
   phone:string|null; learning?:string|null;
 };
 const label=(value:string)=>value.toLowerCase().replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
@@ -29,7 +30,7 @@ export function RequestTable({items,truncated,offset}:{offset:number;items:Reque
       </tr></thead>
       <tbody>{items.map((r,index)=>{
         const expanded=open===r.id;
-        const location=r.delivery_address||r.area;
+        const location=r.delivery_address?[r.delivery_address,r.postal_pin].filter(Boolean).join(', '):r.area;
         return <Fragment key={r.id}>
           <tr className={expanded?'nqt-selected':''}>
             <td className="nqt-serial">{offset+index+1}</td>
@@ -49,7 +50,9 @@ export function RequestTable({items,truncated,offset}:{offset:number;items:Reque
             <div><dt>Translation</dt><dd>{r.translation_language||'Not recorded'}</dd></div>
             <div><dt>Method</dt><dd>{label(r.method)}</dd></div>
             {r.learning&&<div><dt>Learning interest</dt><dd>{r.learning}</dd></div>}
-          </dl></td></tr>)}
+          </dl>
+          {r.can_print&&['STOCKIST','BY_POST'].includes(r.method)&&r.status!=='CANCELLED'&&<AddressLabel recipient={r}/>}
+          </td></tr>)}
         </Fragment>;
       })}</tbody>
     </table>

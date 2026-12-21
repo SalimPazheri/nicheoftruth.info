@@ -1,0 +1,17 @@
+.nqt-label-dialog{width:min(420px,94vw);border:none;border-radius:14px;padding:22px;color:#123f4a;background:#fff}
+.nqt-label-dialog::backdrop{background:#0c263799}
+.nqt-label-dialog h2{margin:0;font-size:20px}
+.nqt-label-dialog p{font-size:14px;margin:10px 0}
+.nqt-label-dialog label{display:grid;gap:5px;margin:12px 0}
+.nqt-label-dialog :is(textarea,input){width:100%;padding:10px;border:1px solid #a4b8b7;border-radius:6px;font:16px system-ui}
+.nqt-label-dialog form>div{display:flex;gap:10px;justify-content:end}
+.nqt-post-sheet{position:fixed;left:-200mm;top:0;box-sizing:border-box;width:100mm;height:75mm;padding:5mm;white-space:pre-line;overflow-wrap:anywhere;font:14pt/1.2 Arial,sans-serif;color:#000;background:white;pointer-events:none}
+.nqt-post-sheet strong{display:block;margin:1.5mm 0;font-size:1.1em}
+.nqt-post-sheet>div:first-child{font-size:9pt;letter-spacing:1pt}
+.nqt-state[data-status=POSTED]{color:#504183;background:#eee9fc}
+@page nqtSticker{size:100mm 75mm;margin:0}
+@media print{
+ html:has(.nqt-post-sheet),body:has(.nqt-post-sheet){display:block!important;margin:0!important;padding:0!important;width:100mm!important;min-height:0!important;height:auto!important;background:white!important;page:nqtSticker}
+ body:has(.nqt-post-sheet)>:not(.nqt-post-sheet),.nqt-label-dialog::backdrop{display:none!important}
+ .nqt-post-sheet{position:static;page:nqtSticker}
+}

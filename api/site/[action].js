@@ -337,6 +337,7 @@ z.strictObject({
 		"ASSIGNED",
 		"CONTACTED",
 		"AWAITING_COLLECTION",
+		"POSTED",
 		"DELIVERED",
 		"COLLECTED",
 		"CANCELLED"
@@ -1268,6 +1269,13 @@ z.discriminatedUnion("operation", [
 		opId,
 		requestId: uuid,
 		memberId: uuid
+	}),
+	z.strictObject({
+		operation: z.literal("post"),
+		opId,
+		requestId: uuid,
+		stockistId: uuid,
+		dispatchConfirmed: z.literal(true)
 	}),
 	z.strictObject({
 		operation: z.literal("deliver"),
