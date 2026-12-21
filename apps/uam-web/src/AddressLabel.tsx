@@ -13,7 +13,10 @@ export function AddressLabel({recipient:r}:{recipient:Recipient}){
 function Preview({recipient:r,close}:{recipient:Recipient;close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null);
  const sheet=useRef<HTMLDivElement>(null);
- const [address,setAddress]=useState(r.delivery_address||'');
+ const saved=r.delivery_address?.trim()||'';
+ const area=r.area?.trim()||'';
+ const locality=area!==r.district&&!/^PIN\s+\d{6}/i.test(area)?area:'';
+ const [address,setAddress]=useState(saved||locality);
  const [pin,setPin]=useState(r.postal_pin||'');
  const [error,setError]=useState('');
  const district=r.district.includes(', ')?r.district:r.district+', Kerala';
@@ -38,6 +41,7 @@ function Preview({recipient:r,close}:{recipient:Recipient;close:()=>void}){
      <h2 id="label-heading">Postal address sticker</h2>
      <p>100 × 75 mm · Print at actual size. Edits apply only to this sticker.</p>
      <strong>{r.full_name}</strong>
+     {!saved&&<p role="status">{locality?'Only the locality is available. Complete the street address before printing.':'The saved street address is unavailable. Check the address before printing.'}</p>}
      <label>Full postal address<textarea required rows={4} maxLength={500} value={address}
        placeholder="House, street, post office and locality" onChange={e=>setAddress(e.target.value)}/></label>
      <p>{district}</p>
