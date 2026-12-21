@@ -10,7 +10,7 @@ export const quranMenus: {id:QuranView;permission:string;title:string;icon:strin
 ];
 const errors: Record<string,string> = { invalid_pin:'Check that your PIN code matches the selected state and district.', invalid_topic:'Please refresh the topic list or leave the topic blank.', quran_duplicate:'A request already exists for this mobile number. No second request was created.', quran_pilot_unavailable:'Quran pilot is available only in the configured local Development environment.' };
 function explain(e:unknown) { return e instanceof Error && errors[e.message] || message(e); }
-type Item = {id:string;public_reference:string;status:string;method:string;full_name:string;district:string;area:string;delivery_address?:string;translation_language?:string;phone:string|null;learning?:string|null};
+import {RequestTable,type RequestItem as Item} from './RequestTable.tsx';
 type Result = {counts?:{status:string;total:number}[];items?:Item[];truncated?:boolean};
 function LearningTopic(){
   const [topics,setTopics]=useState<{code:string;label:string}[]>();
@@ -63,7 +63,7 @@ export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicInta
     window.addEventListener('nqt-refresh',refresh);
     return ()=>{live=false;window.removeEventListener('nqt-refresh',refresh)};
   },[view,busy]);
-  return <section className={publicIntake?"nqt-quran nqt-public-intake":"nqt-quran"} aria-label="Quran Distribution"><h1>{publicIntake?'Request a Free Quran':quranMenus.find(m=>m.id===view)?.title}</h1>{publicIntake&&<p>Free Quran (with Context Translation)</p>}
+  return <section className={publicIntake?"nqt-quran nqt-public-intake":(view==="quran-requests"||view==="quran-pending")?"nqt-quran nqt-list-page":"nqt-quran"} aria-label="Quran Distribution"><h1>{publicIntake?'Request a Free Quran':quranMenus.find(m=>m.id===view)?.title}</h1>{publicIntake&&<p>Free Quran (with Context Translation)</p>}
     {view==='quran-register' ? <>
       {showReceipt&&saved&&<Receipt reference={saved} done={()=>show(false)}/>}
       {saved ? <div className="nqt-quran-result" role="status"><h2>Request received</h2>{publicIntake?<p>Test request received. No delivery will be arranged.</p>:<><p>Reference: <strong>{saved}</strong></p><p>Awaiting assignment. No stock has been deducted.</p></>}<button onClick={()=>{setSaved('');setFriend(false);}}>Register another request</button></div> :
@@ -92,6 +92,6 @@ export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicInta
       {view==='quran-summary'&&<button className="subtle" disabled={busy} onClick={()=>void load()}>Refresh</button>}
       {busy&&<p role="status">Loading…</p>}
       {result?.counts&&<div className="nqt-stats">{result.counts.map(c=><div className="nqt-stat" key={c.status}><strong>{c.total}</strong>{c.status.replaceAll('_',' ')}</div>)}{!result.counts.length&&<p>No requests in your scope.</p>}</div>}
-      {result?.items&&<div className="rows">{result.items.map(r=><article className="nqt-quran-row" key={r.id}><strong>{r.full_name}</strong><p>{r.public_reference} · {r.status.replaceAll('_',' ')}</p><p>{[r.delivery_address||r.area,r.district].filter(Boolean).join(' · ')}{r.translation_language&&' · '+r.translation_language} · {r.method.replaceAll('_',' ')}</p>{r.learning&&<p>Learning interest: {r.learning}</p>}{r.phone&&<a href={'tel:'+r.phone.replace(/[^+0-9]/g,'')}>{r.phone}</a>}</article>)}{!result.items.length&&<p>No matching requests in your scope.</p>}{result.truncated&&<p>Showing latest 100. Use the exact reference to find older requests.</p>}</div>}
+      {result?.items&&<RequestTable items={result.items} truncated={result.truncated}/>}
     </>}{error&&<p className="error" role="alert">{error}</p>}</section>;
 }
