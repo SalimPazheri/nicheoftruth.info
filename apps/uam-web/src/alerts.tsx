@@ -13,8 +13,8 @@ export async function stopAlerts(){
   for(const n of await reg!.getNotifications()) n.close();
  }
 }
-export function Alerts({open}:{open:()=>void}){
- const [feed,set]=useState<Feed>(),[seen,mark]=useState<string[]>([]),[show,toggle]=useState(false);
+export function Alerts({open,show,toggle}:{open:()=>void;show:boolean;toggle:(value:boolean)=>void}){
+ const [feed,set]=useState<Feed>(),[seen,mark]=useState<string[]>([]);
  const [enabled,on]=useState(false),[msg,say]=useState(''),[toast,pop]=useState(''),[busy,lock]=useState(false);
  const go=useRef(open);go.current=open;
  const soundKey='nqt-sound';
@@ -89,7 +89,7 @@ export function Alerts({open}:{open:()=>void}){
   window.dispatchEvent(new Event('nqt-open-ref'));
  }
  const count=feed?.items.filter(i=>!seen.includes(i.ref)).length||0;
- return <><button className="subtle" aria-label={'Notifications, '+count+' unread'} aria-expanded={show} onClick={()=>toggle(!show)}>🔔 {count||''}</button>
+ return <><button className="subtle" aria-label={'Notifications, '+count+' unread'} aria-expanded={show} onClick={()=>toggle(!show)}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0q0 5 2 7H3q2-2 2-7M10 20q2 3 4 0"/></svg>{count||''}</button>
  {toast&&feed?.items[0]&&!show&&<button className="nqt-toast" role="status" onClick={()=>visit(feed.items[0].ref)}>{toast}</button>}
  {show&&<section className="nqt-alerts" aria-label="Request notifications">
  <div><strong>Notifications · {count} unread</strong> <button className="subtle" onClick={()=>toggle(false)}>Close</button></div>

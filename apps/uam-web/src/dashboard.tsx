@@ -57,14 +57,16 @@ export function Dashboard({ role, permissions, privileged, canViewSite, view, se
   const pendingGroups = permissionGroups.filter(g=>g.planned && !['Quran Distribution','Stock & Inventory','Street Dawa'].includes(g.name) && g.items.some(item=>can(item.key)));
   const pendingStreet = permissionGroups.find(g=>g.name==='Street Dawa')?.items.filter(i=>can(i.key)&&![...streetMenus,...eventMenus].some(m=>m.permission===i.key))??[];
   const [menuOpen,setMenuOpen]=useState(false);
-  useEffect(()=>{setMenuOpen(false);},[view]);
+  const [alertsOpen,setAlertsOpen]=useState(false);
+  useEffect(()=>{setMenuOpen(false);setAlertsOpen(false);window.scrollTo(0,0);},[view]);
   const card=(m:{id:DashboardView;title:string;icon:string})=><button key={m.id} className="nqt-module" onClick={()=>setView(m.id)}><span className="nqt-module-icon" aria-hidden="true">{m.icon}</span><strong>{t(m.title)}</strong><span className="nqt-module-chevron" aria-hidden="true">›</span></button>;
   return <div className="nqt-dashboard nqt-grouped">
-    <nav className="nqt-compact-nav" aria-label="Main navigation">
-      {view!=='home'&&<button className="subtle" onClick={()=>setView(group&&!onGroup?group.id:'home')}>← {t('Back')}</button>}
-      <button className="subtle" aria-current={view==='home'?'page':undefined} onClick={()=>setView('home')}>{t('Home')}</button>
-      <button className="subtle" aria-expanded={menuOpen} onClick={()=>setMenuOpen(v=>!v)}>☰ {t('Menu')}</button>
-      {can('Q02') && <Alerts open={()=>setView('quran-requests')}/>}
+    <nav className="nqt-topbar" aria-label="Main navigation">
+      <button aria-expanded={menuOpen} onClick={()=>{setAlertsOpen(false);setMenuOpen(v=>!v)}}>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>{t('Menu')}
+      </button>
+      <strong>Niche of Truth</strong>
+      {can('Q02') && <Alerts show={alertsOpen} toggle={value=>{setMenuOpen(false);setAlertsOpen(value)}} open={()=>setView('quran-requests')}/>}
     </nav>
     {menuOpen&&<nav className="nqt-module-menu" aria-label="Modules">{groups.filter(g=>g.items.length || (g.id==='group-street'&&pendingStreet.length)).map(g=><button key={g.id} className="subtle" onClick={()=>{setMenuOpen(false);setView(g.id);}}>{t(g.title)}</button>)}<button className="subtle" disabled={busy} onClick={refresh}>{t('Check session')}</button></nav>}
     {(view==='S07'||view==='D06')&&(can('S07')||can('D06')) ? <TransferScreen key={view} regular={can('S07')} event={can('D06')}/> : eventDistribution ? <EventDistributionScreen key={eventDistribution.id} view={eventDistribution.id}/> : street ? <StreetScreen key={street.id} view={street.id}/> : operation && (operation.id==='Q05'||operation.id==='Q07'||operation.id==='Q08') ? <DistributionChoice key={operation.id} view={operation.id}/> : operation ? <OperationsScreen key={operation.id} view={operation.id}/> : quran ? <QuranScreen key={quran.id} view={quran.id}/> : selected ? <><h1>{t(selected.title)}</h1><Admin key={view} pendingOnly={view === 'pending'} view={selected.id === 'site' ? 'site' : 'people'} section={selected.id === 'users' || selected.id === 'roles' || selected.id === 'audit' ? selected.id : undefined} role={role} permissions={permissions} /></> : onGroup&&group ? <><h1>{t(group.title)}</h1><div className="nqt-modules">{group.items.map(card)}</div>{group.id==='group-street'&&pendingStreet.length>0&&<p className="nqt-pending-note">Not operational yet: {pendingStreet.map(i=>t(i.label)).join(' · ')}</p>}</> : <>
@@ -76,5 +78,13 @@ export function Dashboard({ role, permissions, privileged, canViewSite, view, se
       {role==='VOLUNTEER'&&(enabledQuran.length>0||eventMenus.some(m=>can(m.permission)))&&<><h2>Quick actions</h2><div className="nqt-modules">{[...enabledQuran,...eventMenus.filter(m=>can(m.permission))].map(card)}</div></>}{pendingGroups.length>0&&<details><summary>Future modules ({pendingGroups.length})</summary><p>{pendingGroups.map(g=>t(g.name)).join(' · ')}</p></details>}
       {!groups.some(g=>g.items.length)&&!pendingGroups.length&&!pendingStreet.length&&<p>{t('Your account is active. Modules will appear when access is assigned.')}</p>}
     </>}
+    <nav className="nqt-bottom" aria-label="Page navigation">
+      {view!=='home'&&<button onClick={()=>setView(group&&!onGroup?group.id:'home')}>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>{t('Back')}
+      </button>}
+      <button aria-current={view==='home'?'page':undefined} onClick={()=>{setMenuOpen(false);setAlertsOpen(false);setView('home');window.scrollTo(0,0)}}>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 10 9-8 9 8v11h-6v-7H9v7H3Z"/></svg>{t('Home')}
+      </button>
+    </nav>
   </div>;
 }
