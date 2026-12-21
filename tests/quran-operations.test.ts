@@ -80,8 +80,10 @@ test('isolated PostgreSQL stock cycle: reserve, delegate, deliver once, replay r
     await db.exec('SET ROLE localhost_access');
     const after=await execute(listing);
     assert.equal((after as {items:any[]}).items[0].delivery_address,'Sample House, Test Street');
+    assert.equal((after as {items:any[]}).items[0].phone,'+919876543211');
     const hidden=await execute(listing,volunteer,volunteerIdentity);
     assert.equal((hidden as {items:any[]}).items[0].delivery_address,null);
+    assert.equal((hidden as {items:any[]}).items[0].phone,null);
     assert.equal((hidden as {items:any[]}).items[0].can_print,undefined);
     await mutate({operation:'deliver',requestId:request,physicallyConfirmed:true},volunteer,volunteerIdentity);assert.deepEqual(await balance(first),{on_hand:9,reserved:0});
     await assert.rejects(mutate({operation:'deliver',requestId:request,physicallyConfirmed:true},volunteer,volunteerIdentity),/request_not_assignable/);

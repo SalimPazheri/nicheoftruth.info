@@ -17,7 +17,7 @@ export const operationMenus: {id:OperationView;permission:string;title:string;ic
   {id:'S12',permission:'S12',title:'Stock Movement History',icon:'☷'},
 ];
 type Stock={id:string;title:string;district:string;locality:string;active:boolean;is_prime:boolean;on_hand:number;reserved:number;stockist_type:string};
-type Item={can_print?:boolean;postal_pin?:string;delivery_address?:string;nearest?:string[];translation_language?:string;id:string;public_reference:string;status:string;full_name:string;district:string;area:string;stockist_id:string|null;stockist_title:string|null;assigned_member_id:string|null};
+type Item={phone?:string|null;can_print?:boolean;postal_pin?:string;delivery_address?:string;nearest?:string[];translation_language?:string;id:string;public_reference:string;status:string;full_name:string;district:string;area:string;stockist_id:string|null;stockist_title:string|null;assigned_member_id:string|null};
 type Volunteer={id:string;name:string;scope:string};
 type Move={id:string;kind:string;quantity:number;created_at:string;note:string|null;title:string};
 type EventStock={id:string;title:string;district:string;location:string;status:string;on_hand:number;reserved:number};

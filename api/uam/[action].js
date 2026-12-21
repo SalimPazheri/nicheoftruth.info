@@ -2007,7 +2007,7 @@ async function stockOperations(tx, app, row, identity, data, trace) {
 		if (view.startsWith("S")) return { stockists };
 		const print = view === "Q07" && permits(row, "Q11", row.scope);
 		const address = print && (await tx.query("SELECT has_column_privilege('public.recipients','address','SELECT') AS ok")).rows[0]?.ok;
-		const items = (await tx.query(`SELECT ${address ? "r.address" : "NULL::text"} AS delivery_address,q.id,q.public_reference,q.status::text AS status,r.full_name,r.district,r.area,q.stockist_id,s.title AS stockist_title, a.member_id AS assigned_member_id
+		const items = (await tx.query(`SELECT ${address ? "r.address" : "NULL::text"} AS delivery_address,${print ? "r.phone" : "NULL::text"} AS phone,q.id,q.public_reference,q.status::text AS status,r.full_name,r.district,r.area,q.stockist_id,s.title AS stockist_title, a.member_id AS assigned_member_id
       FROM public.quran_requests q JOIN public.recipients r ON r.id=q.recipient_id LEFT JOIN public.stockists s ON s.id=q.stockist_id
       LEFT JOIN public.nqt_uam_delivery_assignments a ON a.request_id=q.id AND a.app_key=$2
       WHERE q.method='STOCKIST' AND ($1='*' OR (lower(trim(r.district))=lower($1) AND (s.id IS NULL OR lower(trim(s.district))=lower($1))))
