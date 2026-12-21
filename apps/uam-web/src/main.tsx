@@ -142,7 +142,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
   const canViewSite = privileged || status?.permissions.some(permission => ['feedback.read','guides.read','guides.manage'].includes(permission));
   if (status === undefined) content = <p role="status">{t("Checking your session…")}</p>;
   else if (!status && publicHome && !isSignupPreview && authMode === 'sign-in') {
-    content = <><QuranScreen view="quran-register" publicIntake/><div className="actions nqt-public-actions"><button className="subtle" onClick={()=>{setPublicHome(false);setError('');}}>Sign In</button>{<div className="nqt-public-signup"><span>Don't have an account?</span> <button type="button" className="subtle nqt-signup-link" onClick={()=>{setPublicHome(false);setMode('sign-up');setError('');}}>Sign up here</button></div>}</div></>;
+    content = <><QuranScreen view="quran-register" publicIntake/><div className="actions nqt-public-actions"><button className="subtle" onClick={()=>{setPublicHome(false);setError('');}}>{t('Sign in')}</button>{<div className="nqt-public-signup"><span>{t("Don't have an account?")}</span> <button type="button" className="subtle nqt-signup-link" onClick={()=>{setPublicHome(false);setMode('sign-up');setError('');}}>{t("Sign up here")}</button></div>}</div></>;
   } else if (!status || authMode === 'reset-password') {
     const title: Record<Mode, string> = { 'sign-in': 'Sign in', 'sign-up': 'Sign up / Request access', 'forgot-password': 'Forgot password', 'reset-password': 'Choose a new password' };
     content = <>
@@ -210,7 +210,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     })}>
       <label className="wide">{t('Full name')}<input name="fullName" defaultValue={status.name ?? ''} autoComplete="name" required maxLength={160}/>{fieldErrors.fullName && <small className="error">{t(fieldErrors.fullName)}</small>}</label>
       {status.email && <p className="wide nqt-identity">{status.email}</p>}
-      <label className="wide">{t('Mobile number')}<span className="nqt-phone"><select name="dialCode" aria-label="Country code" defaultValue="+91">{['+91','+971','+973','+966','+968','+974','+965','+1','+44','+'].map(code => <option key={code} value={code}>{code === '+' ? 'Other +' : code}</option>)}</select><input name="mobile" type="tel" autoComplete="tel-national" required placeholder="Mobile number"/></span>{fieldErrors.mobile && <small className="error">{t(fieldErrors.mobile)}</small>}</label>
+      <label className="wide">{t('Mobile number')}<span className="nqt-phone"><select name="dialCode" aria-label={t("Country code")} defaultValue="+91">{['+91','+971','+973','+966','+968','+974','+965','+1','+44','+'].map(code => <option key={code} value={code}>{code === '+' ? 'Other +' : code}</option>)}</select><input name="mobile" type="tel" autoComplete="tel-national" required placeholder="Mobile number"/></span>{fieldErrors.mobile && <small className="error">{t(fieldErrors.mobile)}</small>}</label>
       <label className="check wide"><input type="checkbox" checked={sameWhatsApp} onChange={e => setSameWhatsApp(e.target.checked)}/>{t('Same number for WhatsApp')}</label>
       {!sameWhatsApp && <label className="wide">{t('WhatsApp number')}<input name="whatsapp" type="tel" placeholder="+91…" required/>{fieldErrors.whatsapp && <small className="error">{t(fieldErrors.whatsapp)}</small>}</label>}
       <label>{t('Location')}<input name="location" required maxLength={160} placeholder="Town / Village"/></label>
