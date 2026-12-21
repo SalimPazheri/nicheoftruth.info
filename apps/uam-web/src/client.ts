@@ -24,6 +24,7 @@ const messages: Record<string, string> = {
   invalid_transition: 'The account cannot move to that state. Refresh and check its verification status.',
   forbidden: 'Your role or scope does not allow this action.',
   try_again_later: 'Too many attempts. Wait before trying again.',
+  invalid_pin: 'Check the PIN code, state and district.',
   invalid_input: 'Check the information you entered and try again.',
   last_super_admin: 'Another active Super Admin is required before changing this account.',
   auth_request_failed: 'The identity service could not complete the request. Check your details or request a new link.',

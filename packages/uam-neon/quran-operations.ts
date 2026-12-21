@@ -9,12 +9,14 @@ import { HttpError } from './http.ts';
 import { quranDistricts } from './quran.ts';
 
 const text = (n:number) => z.string().trim().min(1).max(n);
-const district = z.string().refine(s=>quranDistricts.includes(s));
+import {lookupPin,parseDelivery,rankStockists} from './postal-directory.ts';
+import {postalDistricts} from './postal.ts';
+const district = z.string().refine(s=>postalDistricts.has(s));
 const qty = z.number().int().min(1).max(10000);
 const opId = uuid;
 export const operations = z.discriminatedUnion('operation', [
   z.strictObject({operation:z.literal('list'),view:z.enum(['S02','S03','S04','S05','S07','S12','Q05','Q06','Q07','Q08'])}),
-  z.strictObject({operation:z.literal('create'),opId,title:text(160),district,locality:text(150),contactName:text(160),contactPhone:phone,stockistType:z.enum(['MASJID','LIBRARY','SHOP','STOCKIST']),address:z.string().trim().max(500).optional()}),
+  z.strictObject({operation:z.literal('create'),opId,title:text(160),district,state:text(100),pin:z.string().regex(/^[1-9][0-9]{5}$/),locality:text(140),contactName:text(160),contactPhone:phone,stockistType:z.enum(['MASJID','LIBRARY','SHOP','STOCKIST']),address:z.string().trim().max(500).optional()}),
   z.strictObject({operation:z.literal('prime'),opId,stockistId:uuid,prime:z.boolean()}),
   z.strictObject({operation:z.literal('receive'),opId,stockistId:uuid,quantity:qty,note:text(300)}),
   z.strictObject({operation:z.literal('transfer'),opId,stockistId:uuid,destinationId:uuid,quantity:qty,note:text(300),crossDistrict:z.boolean().optional()}),
@@ -31,7 +33,7 @@ type Req = {id:string;recipient_id:string;district:string;stockist_id:string|nul
 export const operationPermission = (d:Operation):string => d.operation==='list'?d.view:({create:'S03',prime:'S04',receive:'S05',transfer:'S07',assign:'Q05',reassign:'Q08',cancel:'Q08',delegate:'Q06',deliver:'Q07'} as const)[d.operation];
 export function inScope(row:Access, permission:string, value:string) {
   const canonical=quranDistricts.find(d=>d.toLowerCase()===value.trim().toLowerCase());
-  return !!canonical && permits(row,permission,canonical);
+  return canonical ? permits(row,permission,canonical) : postalDistricts.has(value) && permits(row,permission,value);
 }
 function deny():never {throw new HttpError(403,'forbidden');}
 function conflict(code:string):never {throw new HttpError(409,code);}
@@ -53,7 +55,7 @@ export async function stockOperations(tx:PoolClient, app:string, row:Actor, iden
       const movements=(await tx.query(`SELECT m.id,m.kind::text AS kind,m.quantity,m.created_at,m.note,COALESCE(s.title,e.title) AS title FROM public.inventory_movements m LEFT JOIN public.stockists s ON s.id=m.stockist_id LEFT JOIN public.street_dawa_events e ON e.id=m.event_id WHERE ($1='*' OR lower(trim(COALESCE(s.district,e.district)))=lower($1)) ORDER BY m.created_at DESC,m.id LIMIT 100`,[scope])).rows;
       return {movements};
     }
-    const stockists=(view==='Q06'||view==='Q07')?[]:(await tx.query<Stock>(`SELECT ${stockCols} FROM public.stockists WHERE ($1='*' OR lower(trim(district))=lower($1)) ORDER BY district,title LIMIT 250`,[scope])).rows;
+    const stockists=(view==='Q06'||view==='Q07')?[]:(await tx.query<Stock>(`SELECT ${stockCols} FROM public.stockists WHERE ($1='*' OR lower(trim(district))=lower($1)) ORDER BY district,title`,[scope])).rows;
     if(view.startsWith('S')) return {stockists};
     const items=(await tx.query(`SELECT q.id,q.public_reference,q.status::text AS status,r.full_name,r.district,r.area,q.stockist_id,s.title AS stockist_title, a.member_id AS assigned_member_id
       FROM public.quran_requests q JOIN public.recipients r ON r.id=q.recipient_id LEFT JOIN public.stockists s ON s.id=q.stockist_id
@@ -62,6 +64,19 @@ export async function stockOperations(tx:PoolClient, app:string, row:Actor, iden
       AND (CASE WHEN $3='Q05' THEN q.status IN ('SUBMITTED','NO_STOCK') AND q.stockist_id IS NULL ELSE q.status IN ('ASSIGNED','CONTACTED') AND q.stockist_id IS NOT NULL END)
       AND (NOT $4::boolean OR a.member_id=$5) ORDER BY q.created_at DESC,q.id LIMIT 100`,[scope,app,view,view==='Q07'&&row.role==='VOLUNTEER',row.id])).rows;
     const volunteers=view==='Q06'?(await tx.query(`SELECT m.id,COALESCE(m.profile->>'fullName','Volunteer') AS name,m.scope FROM uam.members m WHERE m.app_key=$1 AND m.state='ACTIVE' AND m.approved_at IS NOT NULL AND m.assigned_role='VOLUNTEER' AND ($2='*' OR m.scope=$2) AND EXISTS(SELECT 1 FROM uam.role_permissions p WHERE p.app_key=m.app_key AND p.role=m.assigned_role AND p.permission='Q07') ORDER BY name LIMIT 200`,[app,scope])).rows:[];
+    const assigning=view==='Q05'||view==='Q08';
+    const addresses=new Map<string,string>();
+    if(assigning && stockists.length && (await tx.query("SELECT has_column_privilege('public.stockists','address','SELECT') AS ok")).rows[0]?.ok){
+      const result=await tx.query('SELECT id,address FROM public.stockists WHERE id=ANY($1::uuid[])',[stockists.map(s=>s.id)]);
+      for(const s of result.rows)addresses.set(s.id,s.address);
+    }
+    for(const item of items){
+      const info=parseDelivery(item.area);
+      if(!info)continue;
+      item.area=item.district;
+      item.translation_language=info.language;
+      if(assigning)item.nearest=rankStockists(info.pin,item.district,stockists,addresses);
+    }
     return {stockists,items,volunteers};
   }
   // All calls run inside the UAM transaction and app lock. No caller-provided actor.
@@ -84,7 +99,8 @@ export async function stockOperations(tx:PoolClient, app:string, row:Actor, iden
   let target:string;
   if(data.operation==='create') {
     assertScope(row,p,data.district);
-    const s=await one<{id:string}>(tx,`INSERT INTO public.stockists(title,district,locality,address,contact_name,contact_phone,stockist_type,is_prime,active,on_hand,reserved) VALUES($1,$2,$3,$4,$5,$6,$7,false,true,0,0) RETURNING id`,[data.title,data.district,data.locality,data.address??null,data.contactName,data.contactPhone,data.stockistType]);if(!s)conflict('stockist_not_found');target=s.id;
+    if(!lookupPin(data.pin,data.district,data.state))throw new HttpError(400,'invalid_pin');
+    const s=await one<{id:string}>(tx,`INSERT INTO public.stockists(title,district,locality,address,contact_name,contact_phone,stockist_type,is_prime,active,on_hand,reserved) VALUES($1,$2,$3,$4,$5,$6,$7,false,true,0,0) RETURNING id`,[data.title,data.district,data.locality+' · '+data.pin,data.address??null,data.contactName,data.contactPhone,data.stockistType]);if(!s)conflict('stockist_not_found');target=s.id;
   } else if(data.operation==='prime'||data.operation==='receive'||data.operation==='transfer') {
     if(data.operation==='transfer'&&data.stockistId===data.destinationId)conflict('same_stockist');
     const s=await stock(data.stockistId);target=s.id;

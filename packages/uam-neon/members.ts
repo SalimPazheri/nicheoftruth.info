@@ -10,7 +10,9 @@ import { allowRate, database, digest, one, required, transaction } from './db.ts
 import { eventInput, eventPermission, eventDistribution } from './event-distribution.ts';
 import { streetInput, streetPermission, streetDawa } from './street-dawa.ts';
 import { operations, operationPermission, stockOperations } from './quran-operations.ts';
-import { quranRegistration, quranRead, quranDistricts } from './quran.ts';
+import {districtKey} from './postal.ts';
+import {lookupPin,parseDelivery} from './postal-directory.ts';
+import { deliveryRegistration, quranRead, quranDistricts } from './quran.ts';
 import { action, appOrigin, assertReady, endpoint, guard, HttpError, input, json, networkKey } from './http.ts';
 
 type Member = Access & { id: string; mobile: string; mobile_verified_at: Date | null; security_version: number };
@@ -124,7 +126,8 @@ export function uamEndpoint(config: AppConfig) {
     // Anonymous intake only: never grants membership, assignment, or stock access.
     if (app === 'niche-of-truth' && route === 'public-quran-register') {
       if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503, 'quran_pilot_unavailable');
-      const data = await input(request, quranRegistration);
+      const delivery = await input(request, deliveryRegistration);
+      const data = {...delivery,district:districtKey(delivery.state,delivery.district),area:`PIN ${delivery.pin} · Quran with ${delivery.translation}`};
       // Commit rate counters independently, including duplicate/rejected submissions.
       const allowed = await transaction(async tx => {
         const global = await allowRate(tx, `quran:public:${app}:global`, 600, 120);
@@ -137,6 +140,7 @@ export function uamEndpoint(config: AppConfig) {
       let added=false;
       const response=await transaction(async tx => {
         await lockApp(tx, app);
+        if(!lookupPin(data.pin,data.district,data.state))throw new HttpError(400,'invalid_pin');
         const existing = await one(tx, `SELECT 1 FROM public.recipients r JOIN public.quran_requests q ON q.recipient_id=r.id
           WHERE (r.normalized_phone=$1 OR regexp_replace(r.phone, '[^0-9]', '', 'g')=$1)
           AND q.status<>'CANCELLED' LIMIT 1`,
@@ -217,11 +221,13 @@ export function uamEndpoint(config: AppConfig) {
       if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503, 'quran_pilot_unavailable');
       const permission = route === 'quran-register' ? 'Q03' : route === 'quran-summary' ? 'Q01' : route === 'quran-pending' ? 'Q09' : 'Q02';
       if (route === 'quran-register') {
-        const data = await input(request, quranRegistration);
+        const delivery = await input(request, deliveryRegistration);
+        const data = {...delivery,district:districtKey(delivery.state,delivery.district),area:`PIN ${delivery.pin} · Quran with ${delivery.translation}`};
         const response=await transaction(async tx => {
           await lockApp(tx, app);
           const row = await accessFor(tx, app, actor, permission, data.district);
           if (!await allowRate(tx, `quran:register:${app}:${row.id}`, 600, 30)) throw new HttpError(429, 'try_again_later');
+          if(!lookupPin(data.pin,data.district,data.state))throw new HttpError(400,'invalid_pin');
           const existing = await one(tx, `SELECT 1 FROM public.recipients r JOIN public.quran_requests q ON q.recipient_id=r.id
             WHERE (r.normalized_phone=$1 OR regexp_replace(r.phone, '[^0-9]', '', 'g')=$1)
             AND q.status<>'CANCELLED' LIMIT 1`,
@@ -255,14 +261,23 @@ export function uamEndpoint(config: AppConfig) {
         }
         // Q11 is separate: never disclose telephone numbers just because Q02/Q09 is granted.
         const contact = permits(row, 'Q11', row.scope);
+        // Older Development roles can insert addresses but cannot read them.
+        const canReadAddress = contact && (await tx.query("SELECT has_column_privilege('public.recipients','address','SELECT') AS ok")).rows[0]?.ok;
         const items = (await tx.query(`SELECT q.id,q.public_reference,q.status::text AS status,q.method::text AS method,q.created_at,
-          r.full_name,r.district,r.area,CASE WHEN $3::boolean THEN
+          r.full_name,r.district,r.area,${canReadAddress?'r.address':'NULL::text'} AS delivery_address,CASE WHEN $3::boolean THEN
             (SELECT coalesce(rt.custom_text,lt.label) FROM uam.request_topics rt JOIN uam.learning_topics lt ON lt.code=rt.topic WHERE rt.request_id=q.id::text)
             ELSE NULL END AS learning,CASE WHEN $3::boolean THEN r.phone ELSE NULL END AS phone
           FROM public.quran_requests q JOIN public.recipients r ON r.id=q.recipient_id
           WHERE ($1='*' OR lower(trim(r.district))=lower($1)) AND (NOT $2::boolean OR q.status IN ('ASSIGNED','CONTACTED','AWAITING_COLLECTION'))
           AND ($4::text='' OR q.public_reference=$4) ORDER BY q.created_at DESC,q.id LIMIT 101`,
           [scope,route==='quran-pending',contact,data.reference ?? ''])).rows;
+        for(const item of items) {
+          const info=parseDelivery(item.area);
+          if(!info){delete item.delivery_address;continue}
+          item.translation_language=info.language;
+          item.area=contact?'PIN '+info.pin:'';
+          if(item.delivery_address)item.delivery_address+=', PIN '+info.pin;
+        }
         return json({ items: items.slice(0,100), truncated: items.length>100 });
       });
     }
