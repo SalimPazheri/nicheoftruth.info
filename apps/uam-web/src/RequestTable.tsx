@@ -10,26 +10,29 @@ const label=(value:string)=>value.toLowerCase().replaceAll('_',' ').replace(/^./
 const phoneLink=(phone:string|null)=>phone
   ? <a href={'tel:'+phone.replace(/[^+0-9]/g,'')}>{phone}</a> : '—';
 
-export function RequestTable({items,truncated}:{items:RequestItem[];truncated?:boolean}){
+export function RequestTable({items,truncated,offset}:{offset:number;items:RequestItem[];truncated?:boolean}){
   const [open,setOpen]=useState<string|null>(null);
   if(!items.length)return <p>No matching requests in your scope.</p>;
   const contacts=items.some(r=>r.phone);
   return <div className="nqt-register-list">
-    <div className="nqt-list-meta">{truncated?'Latest ':''}{items.length} {items.length===1?'request':'requests'}
-      {truncated&&' · Enter a reference to find older requests.'}</div>
+    <div className="nqt-list-meta" aria-live="polite">
+      {offset||truncated?`Requests ${offset+1}–${offset+items.length}`:`${items.length} ${items.length===1?'request':'requests'}`}
+    </div>
     <table aria-label="Quran requests">
       <thead><tr>
+        <th scope="col" className="nqt-serial" aria-label="Serial number">No.</th>
         <th scope="col">Recipient <span>/ Reference</span></th>
         <th scope="col" className="nqt-extra">District</th>
         {contacts&&<th scope="col" className="nqt-extra">Mobile</th>}
         <th scope="col" className="nqt-extra">Translation <span>/ Method</span></th>
         <th scope="col">Status</th><th scope="col" aria-label="Details"></th>
       </tr></thead>
-      <tbody>{items.map(r=>{
+      <tbody>{items.map((r,index)=>{
         const expanded=open===r.id;
         const location=r.delivery_address||r.area;
         return <Fragment key={r.id}>
           <tr className={expanded?'nqt-selected':''}>
+            <td className="nqt-serial">{offset+index+1}</td>
             <th scope="row">{r.full_name}<small>{r.public_reference}</small>
               <small className="nqt-mobile-only">{r.district}</small></th>
             <td className="nqt-extra">{r.district}{location&&<small className="nqt-locality">{location}</small>}</td>
@@ -40,7 +43,7 @@ export function RequestTable({items,truncated}:{items:RequestItem[];truncated?:b
               aria-label={(expanded?'Hide':'Show')+' details for '+r.full_name}
               onClick={()=>setOpen(expanded?null:r.id)}><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg></button></td>
           </tr>
-          {expanded&&[false,true].map(compact=><tr key={String(compact)} className={compact?'nqt-detail nqt-compact-detail':'nqt-detail nqt-wide-detail'}><td colSpan={compact?3:contacts?6:5}><dl>
+          {expanded&&[false,true].map(compact=><tr key={String(compact)} className={compact?'nqt-detail nqt-compact-detail':'nqt-detail nqt-wide-detail'}><td colSpan={compact?4:contacts?7:6}><dl>
             <div><dt>{r.delivery_address?'Address':'Location'}</dt><dd>{[location,r.district].filter(Boolean).join(', ')}</dd></div>
             {r.phone&&<div><dt>Mobile</dt><dd>{phoneLink(r.phone)}</dd></div>}
             <div><dt>Translation</dt><dd>{r.translation_language||'Not recorded'}</dd></div>

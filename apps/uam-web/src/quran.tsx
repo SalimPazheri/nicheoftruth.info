@@ -43,23 +43,39 @@ function Receipt({reference,done}:{reference:string;done:()=>void}){
 export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicIntake?:boolean}) {
   const [busy,setBusy]=useState(false), [error,setError]=useState(''), [result,setResult]=useState<Result>(), [friend,setFriend]=useState(false), [saved,setSaved]=useState(''), [query,setQuery]=useState('');
   const [showReceipt,show]=useState(false);
-  const lastRef=useRef('');
-  async function load(ref='') { lastRef.current=ref;setBusy(true);setError('');setResult(undefined); try {setResult(await api<Result>('uam',view,{reference:ref.trim()}));}catch(e){setError(explain(e));}finally{setBusy(false);} }
+  const pending=view==='quran-pending';
+  const defaults={reference:'',status:'ALL',sort:pending?'ASSIGNED':'SUBMITTED',page:0};
+  const [filters,updateFilters]=useState(defaults);
+  const active=useRef(defaults),sequence=useRef(0);
+  async function load(next=active.current){
+    const token=++sequence.current;
+    active.current=next;
+    updateFilters(next);setBusy(true);setError('');setResult(undefined);
+    try{
+      const response=await api<Result>('uam',view,view==='quran-summary'?{}:next);
+      if(sequence.current===token)setResult(response);
+    }catch(e){if(sequence.current===token)setError(explain(e))}
+    finally{if(sequence.current===token)setBusy(false)}
+  }
   useEffect(()=>{
     if(view==='quran-register')return;
     function openRef(){
       if(view!=='quran-requests')return false;
       const ref=sessionStorage.getItem('nqt-open-ref');if(!ref)return false;
-      sessionStorage.removeItem('nqt-open-ref');setQuery(ref);void load(ref);return true;
+      sessionStorage.removeItem('nqt-open-ref');setQuery(ref);void load({...defaults,reference:ref.trim()});return true;
     }
-    if(!openRef())void load();
+    if(!openRef()){setQuery('');void load(defaults)}
     window.addEventListener('nqt-open-ref',openRef);
     return ()=>window.removeEventListener('nqt-open-ref',openRef);
   },[view]);
   useEffect(()=>{
     if(view==='quran-register'||busy)return;
     let live=true;
-    const refresh=()=>{void api<Result>('uam',view,{reference:lastRef.current.trim()}).then(data=>{if(live)setResult(data)}).catch(()=>{})};
+    const refresh=()=>{
+      const token=++sequence.current;
+      void api<Result>('uam',view,view==='quran-summary'?{}:active.current)
+        .then(data=>{if(live&&token===sequence.current)setResult(data)}).catch(()=>{});
+    };
     window.addEventListener('nqt-refresh',refresh);
     return ()=>{live=false;window.removeEventListener('nqt-refresh',refresh)};
   },[view,busy]);
@@ -88,10 +104,28 @@ export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicInta
         <button className="wide" disabled={busy}>{busy?'Submitting…':publicIntake?'Submit Request':'Submit Quran Request'}</button>
       </form>}
     </> : <>
-      {view!=='quran-summary' && <form className="nqt-quran-search" onSubmit={e=>{e.preventDefault();void load(query);}}><label>Request reference<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="NQT-… (optional)"/></label><button disabled={busy}>Find / Refresh</button></form>}
+      {view!=='quran-summary' && <form className="nqt-quran-search" onSubmit={e=>{e.preventDefault();void load({...filters,reference:query.trim(),page:0});}}><label>Request reference<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="NQT-… (optional)"/></label><button disabled={busy}>Find / Refresh</button></form>}
+      {view!=='quran-summary'&&<div className="nqt-list-controls">
+        <label>Status<select value={filters.status} onChange={e=>void load({...filters,status:e.target.value,page:0})}>
+          <option value="ALL">{pending?'All pending':'All statuses'}</option>
+          {!pending&&<><option value="PENDING">Pending (all open)</option><option value="SUBMITTED">Submitted</option><option value="NO_STOCK">No stock</option></>}
+          <option value="ASSIGNED">Assigned</option><option value="CONTACTED">Contacted</option><option value="AWAITING_COLLECTION">Awaiting collection</option>
+          {!pending&&<><option value="DELIVERED">Delivered</option><option value="COLLECTED">Collected</option><option value="CANCELLED">Cancelled</option></>}
+        </select></label>
+        <label>Sort by<select value={filters.sort} onChange={e=>void load({...filters,sort:e.target.value,page:0})}>
+          {!pending&&<option value="SUBMITTED">Submitted first</option>}
+          <option value="ASSIGNED">Assigned first</option><option value="NEWEST">Newest first</option><option value="OLDEST">Oldest first</option>
+        </select></label>
+      </div>}
       {view==='quran-summary'&&<button className="subtle" disabled={busy} onClick={()=>void load()}>Refresh</button>}
       {busy&&<p role="status">Loading…</p>}
       {result?.counts&&<div className="nqt-stats">{result.counts.map(c=><div className="nqt-stat" key={c.status}><strong>{c.total}</strong>{c.status.replaceAll('_',' ')}</div>)}{!result.counts.length&&<p>No requests in your scope.</p>}</div>}
-      {result?.items&&<RequestTable items={result.items} truncated={result.truncated}/>}
+      {result?.items&&<RequestTable items={result.items} truncated={result.truncated} offset={filters.page*100}/>
+      }
+      {result?.items&&(filters.page>0||result.truncated)&&<div className="nqt-page-actions">
+        <button disabled={!filters.page} onClick={()=>void load({...filters,page:filters.page-1})}>Previous</button>
+        <span>Page {filters.page+1}</span>
+        <button disabled={!result.truncated} onClick={()=>void load({...filters,page:filters.page+1})}>Next</button>
+      </div>}
     </>}{error&&<p className="error" role="alert">{error}</p>}</section>;
 }

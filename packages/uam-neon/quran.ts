@@ -19,4 +19,17 @@ export const deliveryRegistration = z.strictObject({
   address: z.string().trim().min(1).max(500), gender: z.enum(['Male','Female','Other','Prefer not to say']).optional(),
   forFriend: z.boolean(), requesterName: z.string().trim().min(2).max(160).optional(), requesterPhone: contact.optional(), consent: z.literal(true),
 }).refine(d => (d.topic === 'others') === !!d.topicText, 'Specify your topic only for Others').refine(d => !d.forFriend || (!!d.requesterName && !!d.requesterPhone), 'Requester details required');
-export const quranRead = z.strictObject({ reference: z.string().trim().max(100).optional() });
+export const quranRead = z.strictObject({
+  reference:z.string().trim().max(100).optional(),
+  status:z.enum(['ALL','PENDING','SUBMITTED','NO_STOCK','ASSIGNED','CONTACTED','AWAITING_COLLECTION','DELIVERED','COLLECTED','CANCELLED']).optional(),
+  sort:z.enum(['SUBMITTED','ASSIGNED','NEWEST','OLDEST']).optional(),
+  page:z.number().int().min(0).max(100000).optional(),
+});
+
+// Fixed SQL with bound parameters. Apply status and ordering before the page limit.
+export const requestWindow = `
+  AND ($5::text='ALL' OR q.status::text=$5 OR
+       ($5='PENDING' AND q.status IN ('SUBMITTED','NO_STOCK','ASSIGNED','CONTACTED','AWAITING_COLLECTION')))
+  ORDER BY CASE WHEN $6::text IN ('SUBMITTED','ASSIGNED') AND q.status::text=$6 THEN 0 ELSE 1 END,
+    CASE WHEN $6='OLDEST' THEN q.created_at END ASC, q.created_at DESC, q.id
+  LIMIT 101 OFFSET $7::int`;

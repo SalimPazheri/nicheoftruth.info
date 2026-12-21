@@ -12,7 +12,7 @@ import { streetInput, streetPermission, streetDawa } from './street-dawa.ts';
 import { operations, operationPermission, stockOperations } from './quran-operations.ts';
 import {districtKey} from './postal.ts';
 import {lookupPin,parseDelivery} from './postal-directory.ts';
-import { deliveryRegistration, quranRead, quranDistricts } from './quran.ts';
+import { deliveryRegistration, quranRead, requestWindow, quranDistricts } from './quran.ts';
 import { action, appOrigin, assertReady, endpoint, guard, HttpError, input, json, networkKey } from './http.ts';
 
 type Member = Access & { id: string; mobile: string; mobile_verified_at: Date | null; security_version: number };
@@ -269,8 +269,9 @@ export function uamEndpoint(config: AppConfig) {
             ELSE NULL END AS learning,CASE WHEN $3::boolean THEN r.phone ELSE NULL END AS phone
           FROM public.quran_requests q JOIN public.recipients r ON r.id=q.recipient_id
           WHERE ($1='*' OR lower(trim(r.district))=lower($1)) AND (NOT $2::boolean OR q.status IN ('ASSIGNED','CONTACTED','AWAITING_COLLECTION'))
-          AND ($4::text='' OR q.public_reference=$4) ORDER BY q.created_at DESC,q.id LIMIT 101`,
-          [scope,route==='quran-pending',contact,data.reference ?? ''])).rows;
+          AND ($4::text='' OR q.public_reference=$4) ${requestWindow}`,
+          [scope,route==='quran-pending',contact,data.reference ?? '',data.status??'ALL',
+            data.sort??(route==='quran-pending'?'ASSIGNED':'SUBMITTED'),(data.page??0)*100])).rows;
         for(const item of items) {
           const info=parseDelivery(item.area);
           if(!info){delete item.delivery_address;continue}
