@@ -43,6 +43,8 @@ function Receipt({reference,done}:{reference:string;done:()=>void}){
 export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicIntake?:boolean}) {
   const [busy,setBusy]=useState(false), [error,setError]=useState(''), [result,setResult]=useState<Result>(), [friend,setFriend]=useState(false), [saved,setSaved]=useState(''), [query,setQuery]=useState('');
   const [showReceipt,show]=useState(false);
+  const [updated,setUpdated]=useState(false);
+  useEffect(()=>{if(updated){const t=setTimeout(()=>setUpdated(false),4000);return ()=>clearTimeout(t)}},[updated]);
   const pending=view==='quran-pending';
   const defaults={reference:'',status:'ALL',sort:pending?'ASSIGNED':'SUBMITTED',page:0};
   const [filters,updateFilters]=useState(defaults);
@@ -120,7 +122,8 @@ export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicInta
       {view==='quran-summary'&&<button className="subtle" disabled={busy} onClick={()=>void load()}>Refresh</button>}
       {busy&&<p role="status">Loading…</p>}
       {result?.counts&&<div className="nqt-stats">{result.counts.map(c=><div className="nqt-stat" key={c.status}><strong>{c.total}</strong>{c.status.replaceAll('_',' ')}</div>)}{!result.counts.length&&<p>No requests in your scope.</p>}</div>}
-      {result?.items&&<RequestTable items={result.items} truncated={result.truncated} offset={filters.page*100}/>
+      {updated&&<p role="status">Request saved.</p>}
+      {result?.items&&<RequestTable onSaved={()=>{setUpdated(true);void load()}} items={result.items} truncated={result.truncated} offset={filters.page*100}/>
       }
       {result?.items&&(filters.page>0||result.truncated)&&<div className="nqt-page-actions">
         <button disabled={!filters.page} onClick={()=>void load({...filters,page:filters.page-1})}>Previous</button>

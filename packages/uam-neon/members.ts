@@ -1,3 +1,4 @@
+import {editInput,editRequest,canEdit,editable} from './request-edit.ts';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
@@ -205,6 +206,18 @@ export function uamEndpoint(config: AppConfig) {
       });
     }
 
+    if(app==='niche-of-truth'&&route==='quran-edit'){
+      if(!localOtpOptional()&&!hostedPilot())throw new HttpError(503,'quran_pilot_unavailable');
+      const data=await input(request,editInput);
+      return transaction(async tx=>{
+        await lockApp(tx,app);
+        const row=await accessFor(tx,app,actor,'Q04',null);
+        const result=await editRequest(tx,row,data,trace);
+        if(result.changed?.length)await audit(tx,app,trace,row.id,'quran_request_edited',undefined,{request_id:data.id,fields:result.changed});
+        return json(result);
+      });
+    }
+
     // V1.6.2 local-only stockist pilot, with UAM authorization and atomic ledger writes.
     if (app==='niche-of-truth' && route==='quran-operations') {
       if (!localOtpOptional() && !hostedPilot()) throw new HttpError(503,'quran_pilot_unavailable');
@@ -273,6 +286,7 @@ export function uamEndpoint(config: AppConfig) {
           [scope,route==='quran-pending',contact,data.reference ?? '',data.status??'ALL',
             data.sort??(route==='quran-pending'?'ASSIGNED':'SUBMITTED'),(data.page??0)*100])).rows;
         for(const item of items) {
+          item.can_edit=route==='quran-requests'&&editable(item.status)&&canEdit(row,item.district);
           const info=parseDelivery(item.area);
           if(contact&&['STOCKIST','BY_POST'].includes(item.method)&&item.status!=='CANCELLED')item.can_print=true;
           if(!info)continue;
