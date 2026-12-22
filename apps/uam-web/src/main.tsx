@@ -129,7 +129,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     <button type="submit" disabled={busy}>{t('Verify code')}</button>
   </form>;
 
-  const brand = <div className="nqt-brand"><img className="nqt-brand-logo" src="/nqt-brand-logo.png" alt=""/><div className="nqt-brand-copy"><span className="nqt-brand-name">Niche of Truth</span><span className="nqt-brand-tagline">Guide to Salvation</span></div></div>;
+  const brand = <div className="nqt-brand"><img className="nqt-brand-logo" src="/nqt-brand-logo.png" alt=""/><div className="nqt-brand-copy"><span className="nqt-brand-name">Niche of Truth</span><span className="nqt-brand-tagline">{t("Guide to Salvation")}</span></div></div>;
   const accountActions = <div className="header-actions">
     <label className="nqt-language"><span aria-hidden="true">🌐</span><select aria-label={t('Language')} value={locale} onChange={event => setLocale(event.target.value as Locale)}>
       {locales.map(code => <option key={code} value={code}>{languageNames[code]}</option>)}
@@ -151,18 +151,18 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       <form className="fields" onSubmit={handle(credentials)} key={authMode}>
         {authMode === 'sign-up' && <label>{t("Full name")}<input name="name" autoComplete="name" maxLength={160} required /></label>}
         {authMode !== 'reset-password' && <label>{t("Email address")}<input name="email" type="email" autoComplete="email" required /></label>}
-        {authMode !== 'forgot-password' && <label>{t("Password")}<span className="nqt-password"><input name="password" type={showPassword ? "text" : "password"} minLength={authMode === 'sign-in' ? 1 : 12} maxLength={128} autoComplete={authMode === 'sign-in' ? 'current-password' : 'new-password'} required /><button type="button" className="subtle" aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{t(showPassword ? "Hide" : "Show")}</button></span>{authMode !== 'sign-in' && <small>At least 12 characters. A memorable passphrase works well.</small>}</label>}
+        {authMode !== 'forgot-password' && <label>{t("Password")}<span className="nqt-password"><input name="password" type={showPassword ? "text" : "password"} minLength={authMode === 'sign-in' ? 1 : 12} maxLength={128} autoComplete={authMode === 'sign-in' ? 'current-password' : 'new-password'} required /><button type="button" className="subtle" aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{t(showPassword ? "Hide" : "Show")}</button></span>{authMode !== 'sign-in' && <small>{t("At least 12 characters. A memorable passphrase works well.")}</small>}</label>}
         {authMode === 'reset-password' && <label>{t("Confirm password")}<input name="confirm" type="password" autoComplete="new-password" required /></label>}
         <button disabled={busy} type="submit">{t(authMode === 'forgot-password' ? 'Send reset link' : title[authMode])}</button>
       </form>
       <div className="actions">
         {authMode !== 'sign-in' && <button className="subtle" onClick={() => { setMode('sign-in'); setError(''); }}>{t("Back to sign in")}</button>}
         {staffPilot && authMode === 'sign-in' && <>
-          <div className="nqt-auth-access">Don't have an account? <button type="button" className="subtle nqt-signup-link" onClick={()=>{setError('');setNotice('');setMode('sign-up')}}>Request access</button></div>
-          <button className="subtle" onClick={()=>{setError('');setNotice('');setMode('forgot-password')}}>Forgot password?</button>
+          <div className="nqt-auth-access">{t("Don't have an account?")} <button type="button" className="subtle nqt-signup-link" onClick={()=>{setError('');setNotice('');setMode('sign-up')}}>{t("Request access")}</button></div>
+          <button className="subtle" onClick={()=>{setError('');setNotice('');setMode('forgot-password')}}>{t("Forgot password?")}</button>
         </>}
-        {staffPilot && authMode === 'sign-in' && <button className="subtle" onClick={()=>{setPublicHome(true);setError('');}}>Back to homepage</button>}
-        {!staffPilot && authMode === 'sign-in' && <>{!isSignupPreview&&<button className="subtle" onClick={()=>{setPublicHome(true);setError('');}}>Request a free Quran</button>}<button className="subtle" onClick={() => setMode('sign-up')}>{t("Sign up / Request access")}</button>{!isSignupPreview && <button className="subtle" onClick={() => setMode('forgot-password')}>{t("Forgot password")}</button>}</>}
+        {staffPilot && authMode === 'sign-in' && <button className="subtle" onClick={()=>{setPublicHome(true);setError('');}}>{t("Back to homepage")}</button>}
+        {!staffPilot && authMode === 'sign-in' && <>{!isSignupPreview&&<button className="subtle" onClick={()=>{setPublicHome(true);setError('');}}>{t("Request a free Quran")}</button>}<button className="subtle" onClick={() => setMode('sign-up')}>{t("Sign up / Request access")}</button>{!isSignupPreview && <button className="subtle" onClick={() => setMode('forgot-password')}>{t("Forgot password")}</button>}</>}
       </div>
       {authMode === 'sign-in' && !isSignupPreview && (staffPilot || otpRequired) && <details><summary>{t("Resend verification email")}</summary><form className="fields" onSubmit={handle(async data => {
         await api('auth', 'resend-email', { email: data.get('email') }); setNotice('If this address is eligible, a verification email will arrive shortly.');
@@ -175,7 +175,7 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
       {staffPilot && <button className="subtle" disabled={busy} onClick={()=>void run(async()=>{
         await api('auth','resend-email',{email:status.email});
         setNotice('Check your inbox for a verification link.');
-      })}>Send verification link</button>}</>}
+      })}>{t("Send verification link")}</button>}</>}
       <button className="subtle" onClick={() => void run(refresh)} disabled={busy}>{t("Check status")}</button></>;
   } else if (!status.registered) {
     content = <><h1>{t("Join us")}</h1><form className="fields grid nqt-join" onSubmit={handle(async (data, form) => {
@@ -210,10 +210,10 @@ function AccessApp({ setLocale }: { setLocale: (locale: Locale) => void }) {
     })}>
       <label className="wide">{t('Full name')}<input name="fullName" defaultValue={status.name ?? ''} autoComplete="name" required maxLength={160}/>{fieldErrors.fullName && <small className="error">{t(fieldErrors.fullName)}</small>}</label>
       {status.email && <p className="wide nqt-identity">{status.email}</p>}
-      <label className="wide">{t('Mobile number')}<span className="nqt-phone"><select name="dialCode" aria-label={t("Country code")} defaultValue="+91">{['+91','+971','+973','+966','+968','+974','+965','+1','+44','+'].map(code => <option key={code} value={code}>{code === '+' ? 'Other +' : code}</option>)}</select><input name="mobile" type="tel" autoComplete="tel-national" required placeholder="Mobile number"/></span>{fieldErrors.mobile && <small className="error">{t(fieldErrors.mobile)}</small>}</label>
+      <label className="wide">{t('Mobile number')}<span className="nqt-phone"><select name="dialCode" aria-label={t("Country code")} defaultValue="+91">{['+91','+971','+973','+966','+968','+974','+965','+1','+44','+'].map(code => <option key={code} value={code}>{code === '+' ? t('Other +') : code}</option>)}</select><input name="mobile" type="tel" autoComplete="tel-national" required placeholder={t("Mobile number")}/></span>{fieldErrors.mobile && <small className="error">{t(fieldErrors.mobile)}</small>}</label>
       <label className="check wide"><input type="checkbox" checked={sameWhatsApp} onChange={e => setSameWhatsApp(e.target.checked)}/>{t('Same number for WhatsApp')}</label>
       {!sameWhatsApp && <label className="wide">{t('WhatsApp number')}<input name="whatsapp" type="tel" placeholder="+91…" required/>{fieldErrors.whatsapp && <small className="error">{t(fieldErrors.whatsapp)}</small>}</label>}
-      <label>{t('Location')}<input name="location" required maxLength={160} placeholder="Town / Village"/></label>
+      <label>{t('Location')}<input name="location" required maxLength={160} placeholder={t("Town / Village")}/></label>
       <label>{t('District')}<select name="district" required defaultValue=""><option value="" disabled>{t('Select district')}</option>{districts.map(d => <option key={d} value={d}>{t(d)}</option>)}</select></label>
 
       <fieldset className="wide"><legend>{t("Privacy notice")}</legend><details><summary>{t("Privacy notice")}</summary><p>{t(appConfig.notice)}</p></details><label className="check"><input type="checkbox" name="consent" required /> {t("I consent to use of these details for this access request.")}</label></fieldset>
@@ -257,9 +257,23 @@ function App() {
   });
   useEffect(() => {
     document.documentElement.lang = locale;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('lang') && url.searchParams.get('lang') !== locale) {
+      url.searchParams.set('lang', locale);
+      history.replaceState(history.state, '', url);
+    }
     document.documentElement.dir = locale === 'ar' ? 'rtl' : 'ltr';
     try { localStorage.setItem('uam.locale', locale); } catch { /* Storage can be disabled. */ }
   }, [locale]);
+  useEffect(() => {
+    function syncLanguage(event: StorageEvent) {
+      if (event.key !== 'uam.locale') return;
+      const next = locales.find(code => code === event.newValue);
+      if (next) setLocale(next);
+    }
+    window.addEventListener('storage', syncLanguage);
+    return () => window.removeEventListener('storage', syncLanguage);
+  }, []);
   return <LocaleContext.Provider value={locale}><AccessApp setLocale={setLocale} /></LocaleContext.Provider>;
 }
 

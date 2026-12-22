@@ -69,7 +69,7 @@ function People({ role, permissions, section, pendingOnly }: Props) {
 
   return <>{status}
     {(!section || section === 'users') && can('users.list') && <section><h2>{t("Access requests and users")}</h2><button className="subtle" disabled={busy} onClick={() => void run(load)}>{t("Refresh list")}</button>
-      <div className="nqt-filters"><input aria-label="Search users" placeholder={t('Search name or scope')} value={search} onChange={e => setSearch(e.target.value)}/><select aria-label="Account status" value={filter} onChange={e => setFilter(e.target.value)}>{['ALL','PENDING','ACTIVE','SUSPENDED','REJECTED','DEACTIVATED'].map(v => <option key={v} value={v}>{v === 'ALL' ? t('All statuses') : t(v)}</option>)}</select><select aria-label="Role" value={roleFilter} onChange={e => setRoleFilter(e.target.value)}>{['ALL',...allowed].map(v => <option key={v} value={v}>{v === 'ALL' ? t('All categories') : category(v as Role)}</option>)}</select></div>
+      <div className="nqt-filters"><input aria-label={t("Search users")} placeholder={t('Search name or scope')} value={search} onChange={e => setSearch(e.target.value)}/><select aria-label={t("Account status")} value={filter} onChange={e => setFilter(e.target.value)}>{['ALL','PENDING','ACTIVE','SUSPENDED','REJECTED','DEACTIVATED'].map(v => <option key={v} value={v}>{v === 'ALL' ? t('All statuses') : t(v)}</option>)}</select><select aria-label={t("Role")} value={roleFilter} onChange={e => setRoleFilter(e.target.value)}>{['ALL',...allowed].map(v => <option key={v} value={v}>{v === 'ALL' ? t('All categories') : category(v as Role)}</option>)}</select></div>
       <div className="rows nqt-people">{members.filter(m => (filter === 'ALL' || m.state === filter) && (roleFilter === 'ALL' || m.assigned_role === roleFilter) && `${m.name} ${m.scope}`.toLowerCase().includes(search.toLowerCase())).map(member => <article key={member.id}>
         <strong>{member.name || t("Member")}</strong><p>{t(member.state)} · {member.scope} · {member.assigned_role ? category(member.assigned_role) : t('Unassigned')}</p>
         {(!pilotReview || member.state === 'PENDING') && can('users.profile.read') && <button className="subtle" disabled={busy} onClick={() => {
@@ -83,7 +83,7 @@ function People({ role, permissions, section, pendingOnly }: Props) {
             await api('uam', 'member-change', { target: member.id, operation: member.state === 'PENDING' ? 'approve' : 'assign', role: data.get('role'), scope: data.get('scope') }); await load();
           }, 'Access updated.')}>
             <label> {t("User category")}<select name="role" required defaultValue={member.state === 'PENDING' ? '' : member.assigned_role || ''}><option value="" disabled>{t('Select category')}</option>{allowed.map(value => <option key={value} value={value}>{category(value)}</option>)}</select></label>
-            <label>{t("Scope")}<select name="scope" required defaultValue={member.scope}><option value="">{t("Select scope")}</option>{appConfig.scopes.map(scope => <option key={scope} value={scope}>{scope === '*' ? t('Application-wide') : scope}</option>)}</select></label>
+            <label>{t("Scope")}<select name="scope" required defaultValue={member.scope}><option value="">{t("Select scope")}</option>{appConfig.scopes.map(scope => <option key={scope} value={scope}>{scope === '*' ? t('Application-wide') : t(scope)}</option>)}</select></label>
             <button disabled={busy}>{t(member.state === 'PENDING' ? 'Approve access' : 'Save assignment')}</button>
           </form>}
         <div className="actions">{([
@@ -108,24 +108,24 @@ function People({ role, permissions, section, pendingOnly }: Props) {
     }, 'Invitation sent. The recipient must verify both channels and receive approval.')}>
       <label>{t("Email address")}<input type="email" name="email" required /></label>
       <label>{t("Proposed role")}<select name="role">{allowed.filter(value => value !== 'SUPER_ADMIN').map(value => <option key={value} value={value}>{t(value)}</option>)}</select></label>
-      <label>{t("Scope")}<select name="scope">{appConfig.scopes.map(scope => <option key={scope} value={scope}>{scope === '*' ? t('Application-wide') : scope}</option>)}</select></label>
+      <label>{t("Scope")}<select name="scope">{appConfig.scopes.map(scope => <option key={scope} value={scope}>{scope === '*' ? t('Application-wide') : t(scope)}</option>)}</select></label>
       <button disabled={busy}>{t("Send invitation")}</button>
     </form></section>}
     {superAdmin && (!section || section === 'roles') && <section className="nqt-permissions">
       <p className="muted">{t('Super Admin retains full access. Planned permissions become operational only after their modules are integrated.')}</p>
       <label>{t('Role')}<select disabled={busy || !loaded} value={selectedRole} onChange={event => {
-        if (draft && !window.confirm('Discard unsaved permission changes?')) return;
+        if (draft && !window.confirm(t('Discard unsaved permission changes?'))) return;
         setSelectedRole(event.target.value as Exclude<Role, 'SUPER_ADMIN'>); setDraft(null);
       }}>{roles.filter(value => value !== 'SUPER_ADMIN').map(value => <option key={value} value={value}>{t(value)}</option>)}</select></label>
-      {!loaded ? <p role="status">Loading permissions…</p> : <>
-      <div className="actions"><button type="button" className="subtle" disabled={busy} onClick={() => setDraft([...defaultPermissions[selectedRole]])}>Load agreed defaults</button><button type="button" className="subtle" disabled={busy || !draft} onClick={() => setDraft(null)}>Discard changes</button></div>
-      <p role="status">{selectedPermissions.length} permissions selected {draft ? '· Unsaved changes' : '· Saved configuration'}</p>
+      {!loaded ? <p role="status">{t("Loading permissions…")}</p> : <>
+      <div className="actions"><button type="button" className="subtle" disabled={busy} onClick={() => setDraft([...defaultPermissions[selectedRole]])}>{t("Load agreed defaults")}</button><button type="button" className="subtle" disabled={busy || !draft} onClick={() => setDraft(null)}>{t("Discard changes")}</button></div>
+      <p role="status">{selectedPermissions.length} {t("permissions selected")} {t(draft ? '· Unsaved changes' : '· Saved configuration')}</p>
       {permissionGroups.map(group => <div className="nqt-permission-group" key={group.name}>
-        <button type="button" className="subtle nqt-group-toggle" aria-expanded={expanded === group.name} onClick={() => setExpanded(expanded === group.name ? '' : group.name)}><strong>{t(group.name)}</strong><small>{group.name === 'Quran Distribution' ? 'Pilot · ' : group.planned ? 'Planned · ' : ''}{group.items.filter(item => selectedPermissions.includes(item.key)).length}/{group.items.length} {expanded === group.name ? '−' : '+'}</small></button>
+        <button type="button" className="subtle nqt-group-toggle" aria-expanded={expanded === group.name} onClick={() => setExpanded(expanded === group.name ? '' : group.name)}><strong>{t(group.name)}</strong><small>{group.name === 'Quran Distribution' ? t('Pilot · ') : group.planned ? t('Planned · ') : ''}{group.items.filter(item => selectedPermissions.includes(item.key)).length}/{group.items.length} {expanded === group.name ? '−' : '+'}</small></button>
         {expanded === group.name && <div className="nqt-permission-items">{group.items.map(item => <label className="check" key={item.key}><input type="checkbox" disabled={busy} checked={selectedPermissions.includes(item.key)} onChange={event => setDraft(event.target.checked ? [...new Set([...selectedPermissions,item.key])] : selectedPermissions.filter(key => key !== item.key))}/>{t(item.label)}</label>)}</div>}
       </div>)}
       <div className="actions"><button disabled={busy || !draft} onClick={() => {
-        if (!window.confirm('Save permissions for ' + selectedRole + '? This affects all users with this role.')) return;
+        if (!window.confirm(t('Save permissions for ') + t(selectedRole) + t('? This affects all users with this role.'))) return;
         void run(async () => { await api('uam','permissions',{role:selectedRole,permissions:selectedPermissions,expected:grid.filter(p=>p.role===selectedRole).map(p=>p.permission)}); await load(); setDraft(null); },'Permissions saved.');
       }}>{t('Save permissions')}</button></div>
       </>}

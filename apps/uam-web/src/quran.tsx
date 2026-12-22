@@ -38,7 +38,7 @@ function Receipt({reference,done}:{reference:string;done:()=>void}){
   useEffect(()=>{const el=ref.current!;el.showModal();return ()=>el.close()},[]);
   return <dialog ref={ref} className="nqt-receipt" aria-labelledby="nqt-confirm" onCancel={e=>{e.preventDefault();done()}}>
     <h2 id="nqt-confirm">{t("Quran request received")}</h2>
-    {reference==='accepted'?<p>{t("Thank you. We received your submission. If this number already has a request, we keep the original. This pilot does not arrange deliveries.")}</p>:<p>Request saved. Your reference is <strong>{reference}</strong>.</p>}
+    {reference==='accepted'?<p>{t("Thank you. We received your submission. If this number already has a request, we keep the original. This pilot does not arrange deliveries.")}</p>:<p>{t("Request saved. Your reference is")} <strong>{reference}</strong>.</p>}
     <button type="button" onClick={done}>{t("OK")}</button>
   </dialog>;
 }
@@ -85,10 +85,10 @@ export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicInta
     window.addEventListener('nqt-refresh',refresh);
     return ()=>{live=false;window.removeEventListener('nqt-refresh',refresh)};
   },[view,busy]);
-  return <section className={publicIntake?"nqt-quran nqt-public-intake":(view==="quran-requests"||view==="quran-pending")?"nqt-quran nqt-list-page":"nqt-quran"} aria-label={t("Quran Distribution")}><h1>{publicIntake?t('Request a Free Quran'):quranMenus.find(m=>m.id===view)?.title}</h1>{publicIntake&&<p>{t("Free Quran (with Context Translation)")}</p>}
+  return <section className={publicIntake?"nqt-quran nqt-public-intake":(view==="quran-requests"||view==="quran-pending")?"nqt-quran nqt-list-page":"nqt-quran"} aria-label={t("Quran Distribution")}><h1>{publicIntake?t('Request a Free Quran'):t(quranMenus.find(m=>m.id===view)?.title??"")}</h1>{publicIntake&&<p>{t("Free Quran (with Context Translation)")}</p>}
     {view==='quran-register' ? <>
       {showReceipt&&saved&&<Receipt reference={saved} done={()=>show(false)}/>}
-      {saved ? <div className="nqt-quran-result" role="status"><h2>{t("Request received")}</h2>{publicIntake?<p>{t("Test request received. No delivery will be arranged.")}</p>:<><p>Reference: <strong>{saved}</strong></p><p>Awaiting assignment. No stock has been deducted.</p></>}<button onClick={()=>{setSaved('');setFriend(false);}}>{t("Register another request")}</button></div> :
+      {saved ? <div className="nqt-quran-result" role="status"><h2>{t("Request received")}</h2>{publicIntake?<p>{t("Test request received. No delivery will be arranged.")}</p>:<><p>{t("Reference:")} <strong>{saved}</strong></p><p>{t("Awaiting assignment. No stock has been deducted.")}</p></>}<button onClick={()=>{setSaved('');setFriend(false);}}>{t("Register another request")}</button></div> :
       <form className="fields nqt-quran-form" onSubmit={async e=>{e.preventDefault();if(busy)return;const f=new FormData(e.currentTarget);
         if(!String(f.get('address')||'').trim()){setError('Enter your delivery address.');return}
         const raw=String(f.get('phone')??'').replace(/[\s()-]/g,'');
@@ -110,29 +110,29 @@ export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicInta
         <button className="wide" disabled={busy}>{t(busy?'Submitting…':publicIntake?'Submit Request':'Submit Quran Request')}</button>
       </form>}
     </> : <>
-      {view!=='quran-summary' && <form className="nqt-quran-search" onSubmit={e=>{e.preventDefault();void load({...filters,reference:query.trim(),page:0});}}><label>Request reference<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="NQT-… (optional)"/></label><button disabled={busy}>Find / Refresh</button></form>}
+      {view!=='quran-summary' && <form className="nqt-quran-search" onSubmit={e=>{e.preventDefault();void load({...filters,reference:query.trim(),page:0});}}><label>{t("Request reference")}<input value={query} onChange={e=>setQuery(e.target.value)} placeholder={t("NQT-… (optional)")}/></label><button disabled={busy}>{t("Find / Refresh")}</button></form>}
       {view!=='quran-summary'&&<div className="nqt-list-controls">
-        <label>Status<select value={filters.status} onChange={e=>void load({...filters,status:e.target.value,page:0})}>
-          <option value="ALL">{pending?'All pending':'All statuses'}</option>
-          {!pending&&<><option value="PENDING">Pending (all open)</option><option value="SUBMITTED">Submitted</option><option value="NO_STOCK">No stock</option></>}
-          <option value="ASSIGNED">Assigned</option><option value="CONTACTED">Contacted</option><option value="AWAITING_COLLECTION">Awaiting collection</option>
-          {!pending&&<><option value="POSTED">Posted</option><option value="DELIVERED">Delivered</option><option value="COLLECTED">Collected</option><option value="CANCELLED">Cancelled</option></>}
+        <label>{t("Status")}<select value={filters.status} onChange={e=>void load({...filters,status:e.target.value,page:0})}>
+          <option value="ALL">{t(pending?'All pending':'All statuses')}</option>
+          {!pending&&<><option value="PENDING">{t("Pending (all open)")}</option><option value="SUBMITTED">{t("Submitted")}</option><option value="NO_STOCK">{t("No stock")}</option></>}
+          <option value="ASSIGNED">{t("Assigned")}</option><option value="CONTACTED">{t("Contacted")}</option><option value="AWAITING_COLLECTION">{t("Awaiting collection")}</option>
+          {!pending&&<><option value="POSTED">{t("Posted")}</option><option value="DELIVERED">{t("Delivered")}</option><option value="COLLECTED">{t("Collected")}</option><option value="CANCELLED">{t("Cancelled")}</option></>}
         </select></label>
-        <label>Sort by<select value={filters.sort} onChange={e=>void load({...filters,sort:e.target.value,page:0})}>
-          {!pending&&<option value="SUBMITTED">Submitted first</option>}
-          <option value="ASSIGNED">Assigned first</option><option value="NEWEST">Newest first</option><option value="OLDEST">Oldest first</option>
+        <label>{t("Sort by")}<select value={filters.sort} onChange={e=>void load({...filters,sort:e.target.value,page:0})}>
+          {!pending&&<option value="SUBMITTED">{t("Submitted first")}</option>}
+          <option value="ASSIGNED">{t("Assigned first")}</option><option value="NEWEST">{t("Newest first")}</option><option value="OLDEST">{t("Oldest first")}</option>
         </select></label>
       </div>}
-      {view==='quran-summary'&&<button className="subtle" disabled={busy} onClick={()=>void load()}>Refresh</button>}
-      {busy&&<p role="status">Loading…</p>}
-      {result?.counts&&<div className="nqt-stats">{result.counts.map(c=><div className="nqt-stat" key={c.status}><strong>{c.total}</strong>{c.status.replaceAll('_',' ')}</div>)}{!result.counts.length&&<p>No requests in your scope.</p>}</div>}
-      {updated&&<p role="status">Request saved.</p>}
+      {view==='quran-summary'&&<button className="subtle" disabled={busy} onClick={()=>void load()}>{t("Refresh")}</button>}
+      {busy&&<p role="status">{t("Loading…")}</p>}
+      {result?.counts&&<div className="nqt-stats">{result.counts.map(c=><div className="nqt-stat" key={c.status}><strong>{c.total}</strong>{t(c.status.replaceAll('_',' '))}</div>)}{!result.counts.length&&<p>{t("No requests in your scope.")}</p>}</div>}
+      {updated&&<p role="status">{t("Request saved.")}</p>}
       {result?.items&&<RequestTable onSaved={()=>{setUpdated(true);void load()}} items={result.items} truncated={result.truncated} offset={filters.page*100}/>
       }
       {result?.items&&(filters.page>0||result.truncated)&&<div className="nqt-page-actions">
-        <button disabled={!filters.page} onClick={()=>void load({...filters,page:filters.page-1})}>Previous</button>
-        <span>Page {filters.page+1}</span>
-        <button disabled={!result.truncated} onClick={()=>void load({...filters,page:filters.page+1})}>Next</button>
+        <button disabled={!filters.page} onClick={()=>void load({...filters,page:filters.page-1})}>{t("Previous")}</button>
+        <span>{t("Page")} {filters.page+1}</span>
+        <button disabled={!result.truncated} onClick={()=>void load({...filters,page:filters.page+1})}>{t("Next")}</button>
       </div>}
     </>}{error&&<p className="error" role="alert">{t(error)}</p>}</section>;
 }

@@ -1,3 +1,4 @@
+import {useLocale} from './locale.ts';
 import {useEffect,useState,useRef} from 'react';
 import {api} from './client.ts';
 type Item={ref:string;stamp:string;district:string};
@@ -14,6 +15,7 @@ export async function stopAlerts(){
  }
 }
 export function Alerts({open,show,toggle}:{open:()=>void;show:boolean;toggle:(value:boolean)=>void}){
+  const {t:tr,locale}=useLocale();
  const [feed,set]=useState<Feed>(),[seen,mark]=useState<string[]>([]);
  const [enabled,on]=useState(false),[msg,say]=useState(''),[toast,pop]=useState(''),[busy,lock]=useState(false);
  const go=useRef(open);go.current=open;
@@ -41,7 +43,7 @@ export function Alerts({open,show,toggle}:{open:()=>void;show:boolean;toggle:(va
     set(f);mark(read);
     if(last!==undefined && last!==(refs[0]||'')){
      window.dispatchEvent(new Event('nqt-refresh'));
-     if(refs.length){pop('New Quran request · '+f.items[0].district);beep();clearTimeout(timer);timer=window.setTimeout(()=>pop(''),7000)}
+     if(refs.length){pop(f.items[0].district);beep();clearTimeout(timer);timer=window.setTimeout(()=>pop(''),7000)}
     }
     last=refs[0]||'';
     if(supported()&&f.key&&Date.now()>renew){
@@ -89,16 +91,16 @@ export function Alerts({open,show,toggle}:{open:()=>void;show:boolean;toggle:(va
   window.dispatchEvent(new Event('nqt-open-ref'));
  }
  const count=feed?.items.filter(i=>!seen.includes(i.ref)).length||0;
- return <><button className="subtle" aria-label={'Notifications, '+count+' unread'} aria-expanded={show} onClick={()=>toggle(!show)}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0q0 5 2 7H3q2-2 2-7M10 20q2 3 4 0"/></svg>{count||''}</button>
- {toast&&feed?.items[0]&&!show&&<button className="nqt-toast" role="status" onClick={()=>visit(feed.items[0].ref)}>{toast}</button>}
- {show&&<section className="nqt-alerts" aria-label="Request notifications">
- <div><strong>Notifications · {count} unread</strong> <button className="subtle" onClick={()=>toggle(false)}>Close</button></div>
- {msg&&<p role="status">{msg}</p>}
- <p>Latest 30 requests · read status on this device</p>
- {supported()&&feed?.key?<button disabled={busy} onClick={()=>void change()}>{enabled?'Turn off push':'Enable phone notifications'}</button>:<p>{supported()?'Phone alerts need server setup.':'On iPhone, add this app to your Home Screen and open it there.'}</p>}
- <button className="subtle" onClick={()=>{localStorage.setItem(soundKey,sound?'off':'on');mute(!sound);if(!sound&&window.AudioContext){audio.current??=new AudioContext();void audio.current.resume();beep()}}}>In-app sound {sound?'on':'off'}</button>
- <button className="subtle" disabled={!count} onClick={()=>read(feed?.items.map(i=>i.ref)||[])}>Mark all read</button>
- {feed?.items.length===0&&<p>No requests yet.</p>}
- {feed?.items.map(i=><button key={i.ref} className="subtle" onClick={()=>visit(i.ref)}>{seen.includes(i.ref)?'':'● '}{i.district} · {i.ref}<br/><small>{new Date(i.stamp).toLocaleString()}</small></button>)}
+ return <><button className="subtle" aria-label={tr('Notifications, ')+count+tr(' unread')} aria-expanded={show} onClick={()=>toggle(!show)}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0q0 5 2 7H3q2-2 2-7M10 20q2 3 4 0"/></svg>{count||''}</button>
+ {toast&&feed?.items[0]&&!show&&<button className="nqt-toast" role="status" onClick={()=>visit(feed.items[0].ref)}>{tr('New Quran request · ')}{toast}</button>}
+ {show&&<section className="nqt-alerts" aria-label={tr("Request notifications")}>
+ <div><strong>{tr("Notifications ·")} {count} {tr("unread")}</strong> <button className="subtle" onClick={()=>toggle(false)}>{tr("Close")}</button></div>
+ {msg&&<p role="status">{tr(msg)}</p>}
+ <p>{tr("Latest 30 requests · read status on this device")}</p>
+ {supported()&&feed?.key?<button disabled={busy} onClick={()=>void change()}>{tr(enabled?'Turn off push':'Enable phone notifications')}</button>:<p>{tr(supported()?'Phone alerts need server setup.':'On iPhone, add this app to your Home Screen and open it there.')}</p>}
+ <button className="subtle" onClick={()=>{localStorage.setItem(soundKey,sound?'off':'on');mute(!sound);if(!sound&&window.AudioContext){audio.current??=new AudioContext();void audio.current.resume();beep()}}}>{tr("In-app sound")} {tr(sound?'on':'off')}</button>
+ <button className="subtle" disabled={!count} onClick={()=>read(feed?.items.map(i=>i.ref)||[])}>{tr("Mark all read")}</button>
+ {feed?.items.length===0&&<p>{tr("No requests yet.")}</p>}
+ {feed?.items.map(i=><button key={i.ref} className="subtle" onClick={()=>visit(i.ref)}>{seen.includes(i.ref)?'':'● '}{i.district} · {i.ref}<br/><small>{new Date(i.stamp).toLocaleString(locale)}</small></button>)}
  </section>}</>
 }

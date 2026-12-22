@@ -1,3 +1,4 @@
+import {useLocale} from './locale.ts';
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {api,message} from './client.ts';
@@ -22,6 +23,7 @@ const messages:Record<string,string>={
 };
 const explain=(e:unknown)=>e instanceof Error&&messages[e.message]||message(e);
 export function RequestEditor({item,close,saved}:{item:RequestItem;close:()=>void;saved:()=>void}){
+  const {t:tr}=useLocale();
  const dialog=useRef<HTMLDialogElement>(null);
  const [data,setData]=useState<Details>(),[fault,setFault]=useState(''),[saving,setSaving]=useState(false);
  const [other,setOther]=useState(false);
@@ -52,33 +54,33 @@ export function RequestEditor({item,close,saved}:{item:RequestItem;close:()=>voi
  return createPortal(<dialog ref={dialog} className="nqt-editor" aria-labelledby="edit-heading"
     onCancel={e=>{e.preventDefault();if(!saving)close()}}>
   <form autoComplete="off" onSubmit={e=>{e.preventDefault();void save()}}>
-   <div className="nqt-edit-head"><h2 id="edit-heading">Edit Quran request</h2><small>{item.public_reference}</small></div>
-   {!data&&!fault&&<p role="status">Loading request…</p>}
+   <div className="nqt-edit-head"><h2 id="edit-heading">{tr("Edit Quran request")}</h2><small>{item.public_reference}</small></div>
+   {!data&&!fault&&<p role="status">{tr("Loading request…")}</p>}
    {v&&data&&<fieldset disabled={saving}>
-    {data.legacy&&<p className="all">Older request. Verify the full address, PIN and translation before saving.</p>}
-    <label>Recipient name<input required minLength={2} maxLength={160} value={v.fullName} onChange={e=>patch({fullName:e.target.value})}/></label>
-    <label>Mobile with country code<input type="tel" required value={v.phone} onChange={e=>patch({phone:e.target.value})}/></label>
-    <label className="all">Full address<textarea rows={3} required maxLength={500} value={v.address} onChange={e=>patch({address:e.target.value})}/></label>
-    <label>State<select aria-label="State" value={v.state} onChange={e=>patch({state:e.target.value,district:'',pin:''})}>
-      {Object.keys(regions).map(x=><option key={x}>{x}</option>)}</select></label>
-    <label>District<select aria-label="District" required value={v.district} onChange={e=>patch({district:e.target.value})}>
-      <option value="">Select district</option>{regions[v.state]?.map(x=><option key={x}>{x}</option>)}</select></label>
-    <label>PIN code<input required inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" value={v.pin} onChange={e=>patch({pin:e.target.value})}/></label>
-    <label>Translation<select value={other?'Other':v.translation} onChange={e=>{const custom=e.target.value==='Other';setOther(custom);patch({translation:custom?'':e.target.value})}}>
-      {[...languages,'Other'].map(x=><option key={x}>{x}</option>)}</select></label>
-    {other&&<label className="all">Translation language<input required maxLength={60} value={v.translation} onChange={e=>patch({translation:e.target.value})}/></label>}
-    <label className="all">Learning interest<select value={v.topic} onChange={e=>patch({topic:e.target.value})}>
-      <option value="">None</option>{data.topics.map(t=><option key={t.code} value={t.code}>{t.label}</option>)}</select></label>
-    {v.topic==='others'&&<label className="all">Other interest<input required maxLength={200} value={v.topicText} onChange={e=>patch({topicText:e.target.value})}/></label>}
-    <label className="all check"><input type="checkbox" checked={v.forFriend} onChange={e=>patch({forFriend:e.target.checked})}/> Requested by another person</label>
-    {v.forFriend&&<><label>Requester name<input required minLength={2} maxLength={160} value={v.requesterName} onChange={e=>patch({requesterName:e.target.value})}/></label>
-     <label>Requester mobile<input required type="tel" value={v.requesterPhone} onChange={e=>patch({requesterPhone:e.target.value})}/></label></>}
-    {['ASSIGNED','CONTACTED','AWAITING_COLLECTION'].includes(item.status)&&<small className="all">The current assignment and reservation will stay in place.</small>}
+    {data.legacy&&<p className="all">{tr("Older request. Verify the full address, PIN and translation before saving.")}</p>}
+    <label>{tr("Recipient name")}<input required minLength={2} maxLength={160} value={v.fullName} onChange={e=>patch({fullName:e.target.value})}/></label>
+    <label>{tr("Mobile with country code")}<input type="tel" required value={v.phone} onChange={e=>patch({phone:e.target.value})}/></label>
+    <label className="all">{tr("Full address")}<textarea rows={3} required maxLength={500} value={v.address} onChange={e=>patch({address:e.target.value})}/></label>
+    <label>{tr("State")}<select aria-label={tr("State")} value={v.state} onChange={e=>patch({state:e.target.value,district:'',pin:''})}>
+      {Object.keys(regions).map(x=><option key={x} value={x}>{tr(x)}</option>)}</select></label>
+    <label>{tr("District")}<select aria-label={tr("District")} required value={v.district} onChange={e=>patch({district:e.target.value})}>
+      <option value="">{tr("Select district")}</option>{regions[v.state]?.map(x=><option key={x} value={x}>{tr(x)}</option>)}</select></label>
+    <label>{tr("PIN code")}<input required inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" value={v.pin} onChange={e=>patch({pin:e.target.value})}/></label>
+    <label>{tr("Translation")}<select value={other?'Other':v.translation} onChange={e=>{const custom=e.target.value==='Other';setOther(custom);patch({translation:custom?'':e.target.value})}}>
+      {[...languages,'Other'].map(x=><option key={x} value={x}>{tr(x)}</option>)}</select></label>
+    {other&&<label className="all">{tr("Translation language")}<input required maxLength={60} value={v.translation} onChange={e=>patch({translation:e.target.value})}/></label>}
+    <label className="all">{tr("Learning interest")}<select value={v.topic} onChange={e=>patch({topic:e.target.value})}>
+      <option value="">{tr("None")}</option>{data.topics.map(t=><option key={t.code} value={t.code}>{tr(t.label)}</option>)}</select></label>
+    {v.topic==='others'&&<label className="all">{tr("Other interest")}<input required maxLength={200} value={v.topicText} onChange={e=>patch({topicText:e.target.value})}/></label>}
+    <label className="all check"><input type="checkbox" checked={v.forFriend} onChange={e=>patch({forFriend:e.target.checked})}/> {tr("Requested by another person")}</label>
+    {v.forFriend&&<><label>{tr("Requester name")}<input required minLength={2} maxLength={160} value={v.requesterName} onChange={e=>patch({requesterName:e.target.value})}/></label>
+     <label>{tr("Requester mobile")}<input required type="tel" value={v.requesterPhone} onChange={e=>patch({requesterPhone:e.target.value})}/></label></>}
+    {['ASSIGNED','CONTACTED','AWAITING_COLLECTION'].includes(item.status)&&<small className="all">{tr("The current assignment and reservation will stay in place.")}</small>}
    </fieldset>}
    <div className="nqt-edit-foot">
-    {fault&&<p role="alert">{fault}</p>}
-    <button type="button" disabled={saving} className="subtle" onClick={close}>Cancel</button>
-    {data&&<button disabled={saving}>{saving?'Saving…':'Save changes'}</button>}
+    {fault&&<p role="alert">{tr(fault)}</p>}
+    <button type="button" disabled={saving} className="subtle" onClick={close}>{tr("Cancel")}</button>
+    {data&&<button disabled={saving}>{tr(saving?'Saving…':'Save changes')}</button>}
    </div>
   </form>
  </dialog>,document.body);

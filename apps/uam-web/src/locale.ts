@@ -1,8 +1,10 @@
+import { moduleText } from './moduleText.ts';
 import { createContext, useContext } from 'react';
 
 export const locales = ['en', 'hi', 'ml', 'ar'] as const;
 export type Locale = typeof locales[number];
 const dictionary: Record<string, readonly [string, string, string]> = {
+  ...moduleText,
   "Request a Free Quran": ["निःशुल्क क़ुरआन के लिए आवेदन करें", "സൗജന്യ ഖുർആനിന് അപേക്ഷിക്കുക", "اطلب نسخة مجانية من القرآن الكريم"],
   "Free Quran (with Context Translation)": ["निःशुल्क क़ुरआन (संदर्भ सहित अनुवाद)", "സൗജന്യ ഖുർആൻ (സന്ദർഭാനുസൃത പരിഭാഷയോടെ)", "القرآن الكريم مجانًا (مع ترجمة المعاني حسب السياق)"],
   "Quran with": ["क़ुरआन के अनुवाद की भाषा", "ഖുർആൻ പരിഭാഷയുടെ ഭാഷ", "لغة ترجمة معاني القرآن"],
@@ -253,7 +255,12 @@ const dictionary: Record<string, readonly [string, string, string]> = {
 };
 
 export function translate(locale: Locale, text: string) {
-  return locale === 'en' ? text : dictionary[text]?.[locales.indexOf(locale) - 1] ?? text;
+  if (locale === 'en' || !text) return text;
+  const key = text.trim();
+  const display = key.replaceAll('_', ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
+  const entry = Object.hasOwn(dictionary, key) ? dictionary[key] :
+    Object.hasOwn(dictionary, display) ? dictionary[display] : undefined;
+  return entry ? text.replace(key, () => entry[locales.indexOf(locale) - 1]!) : text;
 }
 
 export const LocaleContext = createContext<Locale>('en');
