@@ -13,7 +13,7 @@ const upstreamSession = '__Secure-neon-auth.session_token';
 const hostSession = '__Host-uam-neon-session';
 const authRoutes = {
   'sign-in': { path: 'sign-in/email', schema: z.strictObject({ email, password: z.string().min(1).max(128) }) },
-  'sign-up': { path: 'sign-up/email', schema: z.strictObject({ email, name: z.string().trim().min(1).max(160), password: newPassword }) },
+  'sign-up': { path: 'sign-up/email', schema: z.strictObject({ email, name: z.string().trim().min(1).max(160), password: z.string().min(8).max(128) }) },
   'sign-out': { path: 'sign-out', schema: z.strictObject({}) },
   'forgot-password': { path: 'request-password-reset', schema: z.strictObject({ email }) },
   'reset-password': { path: 'reset-password', schema: z.strictObject({ token: z.string().min(1).max(1024), newPassword }) },

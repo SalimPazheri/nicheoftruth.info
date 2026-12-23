@@ -10,7 +10,7 @@ test('localhost signup reaches pending with neither verification nor protected a
   const post = (route: string, body: unknown, cookie = '') => new Request(origin + route, {
     method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body),
   });
-  const credentials = { email: 'fixture@example.invalid', password: 'test-only-passphrase' };
+  const credentials = { email: 'fixture@example.invalid', password: 'Test-8ab' };
   const anonymous = await uam.GET(new Request(origin + '/api/uam/status'));
   assert.equal(anonymous.status, 200);
   assert.deepEqual(await anonymous.json(), { authenticated: false, signupPreview: true });
@@ -20,6 +20,7 @@ test('localhost signup reaches pending with neither verification nor protected a
   const reset = await auth.POST(post('/api/auth/forgot-password', { email: credentials.email }));
   assert.equal(reset.status, 501);
   assert.equal((await reset.json()).error, 'preview_password_reset_unavailable');
+  assert.equal((await auth.POST(post('/api/auth/sign-up', { ...credentials, password: 'Test-7a', name: 'Fixture' }))).status, 400);
   assert.equal((await auth.POST(post('/api/auth/sign-up', { ...credentials, name: 'Fixture' }))).status, 200);
   const signedIn = await auth.POST(post('/api/auth/sign-in', credentials));
   assert.equal(signedIn.status, 200);

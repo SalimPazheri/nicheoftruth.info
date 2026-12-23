@@ -5,7 +5,7 @@ import { email, registrationSchema } from '../packages/uam-contracts/index.ts';
 import { action, appOrigin, endpoint, guard, HttpError, input, json } from '../packages/uam-neon/http.ts';
 
 const cookieName = '__Host-uam-signup-preview';
-const credentials = { email, password: z.string().min(12).max(128) };
+const credentials = { email, password: z.string().min(8).max(128) };
 export const signupPreviewPort = 5273;
 
 export function signupPreview() {

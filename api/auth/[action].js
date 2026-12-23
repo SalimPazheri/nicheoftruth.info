@@ -218,7 +218,7 @@ const authRoutes = {
 		schema: z.strictObject({
 			email,
 			name: z.string().trim().min(1).max(160),
-			password: newPassword
+			password: z.string().min(8).max(128)
 		})
 	},
 	"sign-out": {

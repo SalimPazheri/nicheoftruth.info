@@ -1936,7 +1936,7 @@ z.strictObject({
 }), z.strictObject({
 	email,
 	name: z.string().trim().min(1).max(160),
-	password: newPassword
+	password: z.string().min(8).max(128)
 }), z.strictObject({}), z.strictObject({ email }), z.strictObject({
 	token: z.string().min(1).max(1024),
 	newPassword
