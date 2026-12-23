@@ -569,6 +569,7 @@ const deliveryRegistration = z.strictObject({
 	consent: z.literal(true)
 }).refine((d) => d.topic === "others" === !!d.topicText, "Specify your topic only for Others").refine((d) => !d.forFriend || !!d.requesterName && !!d.requesterPhone, "Requester details required");
 const quranRead = z.strictObject({
+	recipientName: z.string().trim().max(160).optional(),
 	reference: z.string().trim().max(100).optional(),
 	status: z.enum([
 		"ALL",
@@ -592,6 +593,7 @@ const quranRead = z.strictObject({
 	page: z.number().int().min(0).max(1e5).optional()
 });
 const requestWindow = `
+  AND ($8::text='' OR strpos(lower(r.full_name),lower($8))>0)
   AND ($5::text='ALL' OR q.status::text=$5 OR
        ($5='PENDING' AND q.status IN ('SUBMITTED','NO_STOCK','ASSIGNED','CONTACTED','AWAITING_COLLECTION')))
   ORDER BY CASE WHEN $6::text IN ('SUBMITTED','ASSIGNED') AND q.status::text=$6 THEN 0 ELSE 1 END,
@@ -3289,7 +3291,8 @@ function uamEndpoint(config) {
 					data.reference ?? "",
 					data.status ?? "ALL",
 					data.sort ?? (route === "quran-pending" ? "ASSIGNED" : "SUBMITTED"),
-					(data.page ?? 0) * 100
+					(data.page ?? 0) * 100,
+					data.recipientName ?? ""
 				])).rows;
 				for (const item of items) {
 					item.can_edit = route === "quran-requests" && editable(item.status) && canEdit(row, item.district);

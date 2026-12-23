@@ -5,6 +5,8 @@ export const locales = ['en', 'hi', 'ml', 'ar'] as const;
 export type Locale = typeof locales[number];
 const dictionary: Record<string, readonly [string, string, string]> = {
   ...moduleText,
+  "Full or partial name": ["पूरा नाम या उसका हिस्सा","പേര് മുഴുവനായോ ഭാഗികമായോ","الاسم كاملًا أو جزء منه"],
+  "Search": ["खोजें","തിരയുക","بحث"],
   "Request a Free Quran": ["निःशुल्क क़ुरआन के लिए आवेदन करें", "സൗജന്യ ഖുർആനിന് അപേക്ഷിക്കുക", "اطلب نسخة مجانية من القرآن الكريم"],
   "Free Quran (with Context Translation)": ["निःशुल्क क़ुरआन (संदर्भ सहित अनुवाद)", "സൗജന്യ ഖുർആൻ (സന്ദർഭാനുസൃത പരിഭാഷയോടെ)", "القرآن الكريم مجانًا (مع ترجمة المعاني حسب السياق)"],
   "Quran with": ["क़ुरआन के अनुवाद की भाषा", "ഖുർആൻ പരിഭാഷയുടെ ഭാഷ", "لغة ترجمة معاني القرآن"],

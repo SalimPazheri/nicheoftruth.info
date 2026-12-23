@@ -50,7 +50,7 @@ export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicInta
   const [updated,setUpdated]=useState(false);
   useEffect(()=>{if(updated){const t=setTimeout(()=>setUpdated(false),4000);return ()=>clearTimeout(t)}},[updated]);
   const pending=view==='quran-pending';
-  const defaults={reference:'',status:'ALL',sort:pending?'ASSIGNED':'SUBMITTED',page:0};
+  const defaults={recipientName:'',reference:'',status:'ALL',sort:pending?'ASSIGNED':'SUBMITTED',page:0};
   const [filters,updateFilters]=useState(defaults);
   const active=useRef(defaults),sequence=useRef(0);
   async function load(next=active.current){
@@ -68,7 +68,7 @@ export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicInta
     function openRef(){
       if(view!=='quran-requests')return false;
       const ref=sessionStorage.getItem('nqt-open-ref');if(!ref)return false;
-      sessionStorage.removeItem('nqt-open-ref');setQuery(ref);void load({...defaults,reference:ref.trim()});return true;
+      sessionStorage.removeItem('nqt-open-ref');setQuery('');void load({...defaults,reference:ref.trim()});return true;
     }
     if(!openRef()){setQuery('');void load(defaults)}
     window.addEventListener('nqt-open-ref',openRef);
@@ -110,7 +110,7 @@ export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicInta
         <button className="wide" disabled={busy}>{t(busy?'Submitting…':publicIntake?'Submit Request':'Submit Quran Request')}</button>
       </form>}
     </> : <>
-      {view!=='quran-summary' && <form className="nqt-quran-search" onSubmit={e=>{e.preventDefault();void load({...filters,reference:query.trim(),page:0});}}><label>{t("Request reference")}<input value={query} onChange={e=>setQuery(e.target.value)} placeholder={t("NQT-… (optional)")}/></label><button disabled={busy}>{t("Find / Refresh")}</button></form>}
+      {view!=='quran-summary' && <form className="nqt-quran-search" onSubmit={e=>{e.preventDefault();void load({...filters,reference:'',recipientName:query.trim(),page:0});}}><label>{t("Recipient name")}<input type="search" maxLength={160} value={query} onChange={e=>setQuery(e.target.value)} placeholder={t("Full or partial name")}/></label><button disabled={busy}>{t("Search")}</button></form>}
       {view!=='quran-summary'&&<div className="nqt-list-controls">
         <label>{t("Status")}<select value={filters.status} onChange={e=>void load({...filters,status:e.target.value,page:0})}>
           <option value="ALL">{t(pending?'All pending':'All statuses')}</option>

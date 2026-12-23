@@ -284,7 +284,7 @@ export function uamEndpoint(config: AppConfig) {
           WHERE ($1='*' OR lower(trim(r.district))=lower($1)) AND (NOT $2::boolean OR q.status IN ('ASSIGNED','CONTACTED','AWAITING_COLLECTION'))
           AND ($4::text='' OR q.public_reference=$4) ${requestWindow}`,
           [scope,route==='quran-pending',contact,data.reference ?? '',data.status??'ALL',
-            data.sort??(route==='quran-pending'?'ASSIGNED':'SUBMITTED'),(data.page??0)*100])).rows;
+            data.sort??(route==='quran-pending'?'ASSIGNED':'SUBMITTED'),(data.page??0)*100,data.recipientName??''])).rows;
         for(const item of items) {
           item.can_edit=route==='quran-requests'&&editable(item.status)&&canEdit(row,item.district);
           const info=parseDelivery(item.area);

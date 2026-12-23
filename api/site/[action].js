@@ -328,6 +328,7 @@ const deliveryRegistration = z.strictObject({
 	consent: z.literal(true)
 }).refine((d) => d.topic === "others" === !!d.topicText, "Specify your topic only for Others").refine((d) => !d.forFriend || !!d.requesterName && !!d.requesterPhone, "Requester details required");
 z.strictObject({
+	recipientName: z.string().trim().max(160).optional(),
 	reference: z.string().trim().max(100).optional(),
 	status: z.enum([
 		"ALL",
