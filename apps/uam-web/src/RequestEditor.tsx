@@ -1,3 +1,4 @@
+import {RequiredLabel} from './PostalFields.tsx';
 import {useLocale} from './locale.ts';
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
@@ -43,6 +44,10 @@ export function RequestEditor({item,close,saved}:{item:RequestItem;close:()=>voi
  }
  async function save(){
    if(!data||!v||saving)return;
+   if(!v.address.trim()){setFault('Enter your delivery address.');return}
+   if(!/^\+[1-9]\d{7,14}$/.test(v.phone.replace(/[\s()-]/g,''))){
+     setFault('Enter a mobile number with a country code, for example +91 9876543210.');return
+   }
    setSaving(true);setFault('');
    const values={...v,topic:v.topic||undefined,topicText:v.topic==='others'?v.topicText:undefined,
     requesterName:v.forFriend?v.requesterName:undefined,requesterPhone:v.forFriend?v.requesterPhone:undefined};
@@ -58,23 +63,23 @@ export function RequestEditor({item,close,saved}:{item:RequestItem;close:()=>voi
    {!data&&!fault&&<p role="status">{tr("Loading request…")}</p>}
    {v&&data&&<fieldset disabled={saving}>
     {data.legacy&&<p className="all">{tr("Older request. Verify the full address, PIN and translation before saving.")}</p>}
-    <label>{tr("Recipient name")}<input required minLength={2} maxLength={160} value={v.fullName} onChange={e=>patch({fullName:e.target.value})}/></label>
-    <label>{tr("Mobile with country code")}<input type="tel" required value={v.phone} onChange={e=>patch({phone:e.target.value})}/></label>
-    <label className="all">{tr("Full address")}<textarea rows={3} required maxLength={500} value={v.address} onChange={e=>patch({address:e.target.value})}/></label>
-    <label>{tr("State")}<select aria-label={tr("State")} value={v.state} onChange={e=>patch({state:e.target.value,district:'',pin:''})}>
+    <label><RequiredLabel>{tr("Recipient name")}</RequiredLabel><input required minLength={2} maxLength={160} value={v.fullName} onChange={e=>patch({fullName:e.target.value})}/></label>
+    <label><RequiredLabel>{tr("Mobile with country code")}</RequiredLabel><input type="tel" dir="ltr" maxLength={30} required value={v.phone} onChange={e=>patch({phone:e.target.value})}/></label>
+    <label className="all"><RequiredLabel>{tr("Full address")}</RequiredLabel><textarea rows={3} required maxLength={500} value={v.address} onChange={e=>patch({address:e.target.value})}/></label>
+    <label><RequiredLabel>{tr("State")}</RequiredLabel><select required aria-label={tr("State")} value={v.state} onChange={e=>patch({state:e.target.value,district:'',pin:''})}>
       {Object.keys(regions).map(x=><option key={x} value={x}>{tr(x)}</option>)}</select></label>
-    <label>{tr("District")}<select aria-label={tr("District")} required value={v.district} onChange={e=>patch({district:e.target.value})}>
+    <label><RequiredLabel>{tr("District")}</RequiredLabel><select aria-label={tr("District")} required value={v.district} onChange={e=>patch({district:e.target.value})}>
       <option value="">{tr("Select district")}</option>{regions[v.state]?.map(x=><option key={x} value={x}>{tr(x)}</option>)}</select></label>
-    <label>{tr("PIN code")}<input required inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" value={v.pin} onChange={e=>patch({pin:e.target.value})}/></label>
-    <label>{tr("Translation")}<select value={other?'Other':v.translation} onChange={e=>{const custom=e.target.value==='Other';setOther(custom);patch({translation:custom?'':e.target.value})}}>
+    <label><RequiredLabel>{tr("PIN code")}</RequiredLabel><input required dir="ltr" title={tr("Enter a six-digit PIN code")} inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" value={v.pin} onChange={e=>patch({pin:e.target.value})}/></label>
+    <label><RequiredLabel>{tr("Translation")}</RequiredLabel><select required value={other?'Other':v.translation} onChange={e=>{const custom=e.target.value==='Other';setOther(custom);patch({translation:custom?'':e.target.value})}}>
       {[...languages,'Other'].map(x=><option key={x} value={x}>{tr(x)}</option>)}</select></label>
-    {other&&<label className="all">{tr("Translation language")}<input required maxLength={60} value={v.translation} onChange={e=>patch({translation:e.target.value})}/></label>}
+    {other&&<label className="all"><RequiredLabel>{tr("Translation language")}</RequiredLabel><input required pattern=".*\S.*" maxLength={60} value={v.translation} onChange={e=>patch({translation:e.target.value})}/></label>}
     <label className="all">{tr("Learning interest")}<select value={v.topic} onChange={e=>patch({topic:e.target.value})}>
       <option value="">{tr("None")}</option>{data.topics.map(t=><option key={t.code} value={t.code}>{tr(t.label)}</option>)}</select></label>
-    {v.topic==='others'&&<label className="all">{tr("Other interest")}<input required maxLength={200} value={v.topicText} onChange={e=>patch({topicText:e.target.value})}/></label>}
+    {v.topic==='others'&&<label className="all"><RequiredLabel>{tr("Other interest")}</RequiredLabel><input required pattern=".*\S.*" maxLength={200} value={v.topicText} onChange={e=>patch({topicText:e.target.value})}/></label>}
     <label className="all check"><input type="checkbox" checked={v.forFriend} onChange={e=>patch({forFriend:e.target.checked})}/> {tr("Requested by another person")}</label>
-    {v.forFriend&&<><label>{tr("Requester name")}<input required minLength={2} maxLength={160} value={v.requesterName} onChange={e=>patch({requesterName:e.target.value})}/></label>
-     <label>{tr("Requester mobile")}<input required type="tel" value={v.requesterPhone} onChange={e=>patch({requesterPhone:e.target.value})}/></label></>}
+    {v.forFriend&&<><label><RequiredLabel>{tr("Requester name")}</RequiredLabel><input required minLength={2} maxLength={160} value={v.requesterName} onChange={e=>patch({requesterName:e.target.value})}/></label>
+     <label><RequiredLabel>{tr("Requester mobile")}</RequiredLabel><input required type="tel" value={v.requesterPhone} onChange={e=>patch({requesterPhone:e.target.value})}/></label></>}
     {['ASSIGNED','CONTACTED','AWAITING_COLLECTION'].includes(item.status)&&<small className="all">{tr("The current assignment and reservation will stay in place.")}</small>}
    </fieldset>}
    <div className="nqt-edit-foot">

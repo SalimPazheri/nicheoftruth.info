@@ -1,7 +1,7 @@
 import {useLocale} from './locale.ts';
 import { useEffect, useState, useRef } from 'react';
 import { api, message } from './client.ts';
-import {Translation, PostalFields} from './PostalFields.tsx';
+import {Translation, PostalFields, RequiredLabel} from './PostalFields.tsx';
 export type QuranView = 'quran-register' | 'quran-summary' | 'quran-requests' | 'quran-pending';
 export const quranMenus: {id:QuranView;permission:string;title:string;icon:string}[] = [
   {id:'quran-summary',permission:'Q01',title:'Quran Dashboard',icon:'▦'},
@@ -29,7 +29,7 @@ function LearningTopic(){
       {topics?.map(item=><option key={item.code} value={item.code}>{t(item.label)}</option>)}
     </select></label>
     {topics?.length===0&&<button type="button" className="subtle" onClick={()=>{setTopics(undefined);reload(r=>r+1)}}>{t("Retry topics")}</button>}
-    {selected==='others'&&<label className="wide">{t("What would you like to learn about?")}
+    {selected==='others'&&<label className="wide"><RequiredLabel>{t("What would you like to learn about?")}</RequiredLabel>
       <input name="topicText" required maxLength={200} pattern=".*\S.*" placeholder={t("Type your topic")}/></label>}</>;
 }
 function Receipt({reference,done}:{reference:string;done:()=>void}){
@@ -96,16 +96,16 @@ export function QuranScreen({view,publicIntake=false}:{view:QuranView;publicInta
         if(!/^\+[1-9]\d{7,14}$/.test(mobile)){setError('Enter a mobile number with a country code, for example +91 9876543210.');return}
         setBusy(true);setError('');try{const response=await api<{reference?:string;accepted?:boolean}>('uam',publicIntake?'public-quran-register':view,{fullName:f.get('fullName'),phone:mobile,topic:f.get('topic')||undefined,topicText:f.get('topicText')||undefined,district:f.get('district'),state:f.get('state'),pin:f.get('pin'),translation:f.get('translation')==='Other'?String(f.get('customLanguage')||'').trim():f.get('translation'),gender:f.get('gender')||undefined,address:f.get('address')||undefined,forFriend:friend,requesterName:friend?f.get('requesterName'):undefined,requesterPhone:friend?f.get('requesterPhone'):undefined,consent:f.get('consent')==='on'});setSaved(publicIntake&&response.accepted?'accepted':response.reference??'');show(true);}catch(err){setError(explain(err));}finally{setBusy(false);}}}>
         <Translation/>
-        <label className="wide">{t("Recipient name")}<input name="fullName" placeholder={t("Enter recipient name")} required minLength={2} maxLength={160} autoComplete="off" /></label>
-        <label className="wide">{t("Mobile / WhatsApp")} *<span className="nqt-phone" dir="ltr"><select name="country" aria-label={t("Country code")} defaultValue="+91">{['+91','+971','+973','+966','+968','+974','+965'].map(v=><option key={v}>{v}</option>)}</select><input name="phone" required type="tel" inputMode="tel" autoComplete="tel" placeholder={t("Mobile number *")} maxLength={30}/></span></label>
-        <label className="wide">{t("Address")} *<textarea name="address" required rows={3} maxLength={500} autoComplete="street-address" placeholder={t("House, street, town or locality")} style={{width:'100%',font:'inherit',padding:'0.7rem',border:'1px solid #a6b9b4',borderRadius:8,resize:'vertical',boxSizing:'border-box'}}/></label>
+        <label className="wide"><RequiredLabel>{t("Recipient name")}</RequiredLabel><input name="fullName" placeholder={t("Enter recipient name")} required minLength={2} maxLength={160} autoComplete="off" /></label>
+        <label className="wide"><RequiredLabel>{t("Mobile / WhatsApp")}</RequiredLabel><span className="nqt-phone" dir="ltr"><select name="country" aria-label={t("Country code")} defaultValue="+91">{['+91','+971','+973','+966','+968','+974','+965'].map(v=><option key={v}>{v}</option>)}</select><input name="phone" required type="tel" inputMode="tel" autoComplete="tel" placeholder={t("Mobile number")} maxLength={30}/></span></label>
+        <label className="wide"><RequiredLabel>{t("Address")}</RequiredLabel><textarea name="address" required rows={3} maxLength={500} autoComplete="street-address" placeholder={t("House, street, town or locality")} style={{width:'100%',font:'inherit',padding:'0.7rem',border:'1px solid #a6b9b4',borderRadius:8,resize:'vertical',boxSizing:'border-box'}}/></label>
         <PostalFields/>
         <details className="wide nqt-optional"><summary>{t("Additional details (optional)")}</summary><div className="nqt-optional-fields"><LearningTopic/>
 
         <label>{t("Gender (optional)")}<select name="gender" defaultValue=""><option value="">{t("Not specified")}</option>{['Male','Female','Other','Prefer not to say'].map(g=><option key={g} value={g}>{t(g)}</option>)}</select></label>
         </div></details>
         <label className="check wide"><input type="checkbox" checked={friend} onChange={e=>setFriend(e.target.checked)}/> {t("For another person")}</label>
-        {friend&&<><label>{t("Requester name")}<input name="requesterName" required minLength={2} maxLength={160}/></label><label>{t("Requester phone (+country code)")}<input name="requesterPhone" dir="ltr" required type="tel"/></label></>}
+        {friend&&<><label><RequiredLabel>{t("Requester name")}</RequiredLabel><input name="requesterName" required minLength={2} maxLength={160}/></label><label><RequiredLabel>{t("Requester phone (+country code)")}</RequiredLabel><input name="requesterPhone" dir="ltr" required type="tel"/></label></>}
         <label className="check wide"><input name="consent" type="checkbox" required/> {t("Recipient agrees to use these details for Quran delivery and any optional learning request.")}</label>
         <button className="wide" disabled={busy}>{t(busy?'Submitting…':publicIntake?'Submit Request':'Submit Quran Request')}</button>
       </form>}
